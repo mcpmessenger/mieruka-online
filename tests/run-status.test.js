@@ -778,7 +778,7 @@ describe('model selector and Gemini', () => {
   test('the config map: provider \u2192 [{ id, label }], first entry the default; the page names no model itself', () => {
     expect(P.PROVIDERS).toEqual(['anthropic', 'openai', 'google']);
     for (const p of P.PROVIDERS) { expect(P.MODELS[p].length).toBeGreaterThanOrEqual(2); expect(P.DEFAULT_MODELS[p]).toBe(P.MODELS[p][0].id); }
-    expect(P.DEFAULT_MODELS).toEqual({ anthropic: 'claude-sonnet-5-5', openai: 'gpt-4.1-mini', google: 'gemini-3.8-flash' });   // the two existing defaults unchanged
+    expect(P.DEFAULT_MODELS).toEqual({ anthropic: 'claude-sonnet-5-5', openai: 'gpt-4.1-mini', google: 'gemini-3.5-flash' });   // the two existing defaults unchanged
     const html = renderRunPage();
     for (const p of P.PROVIDERS) for (const m of P.MODELS[p]) { expect(html).not.toContain(m.id); expect(html).not.toContain(m.label); }
     expect(html).toContain('<option value="google">Google (Gemini)</option>');
@@ -795,7 +795,7 @@ describe('model selector and Gemini', () => {
     expect(options(byId.model)).toEqual([['', 'Default \u2014 Claude Sonnet 5.5'], ['claude-haiku-5-5', 'Claude Haiku 5.5'], ['claude-opus-5-5', 'Claude Opus 5.5']]);
     byId.model.value = 'claude-haiku-5-5'; a.fire(byId.model, 'change');
     byId.provider.value = 'google'; a.fire(byId.provider, 'change');
-    expect(options(byId.model)).toEqual([['', 'Default \u2014 Gemini 3.8 Flash'], ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro (preview)']]);
+    expect(options(byId.model)).toEqual([['', 'Default \u2014 Gemini 3.5 Flash'], ['gemini-3.1-pro-preview', 'Gemini 3.1 Pro (preview)']]);
     expect(byId.model.value).toBe('');                                         // the Anthropic choice does not carry over
     byId.model.value = 'gemini-3.1-pro-preview';
     fill(byId); byId.key.value = GKEY;
@@ -835,7 +835,7 @@ describe('model selector and Gemini', () => {
     const h = createIntake({ env: { IP_SALT: 's' }, put: async (k, b) => { store.set(k, b); }, get: async k => store.get(k) ?? null, list: async () => [], send: async b => { queue.push(b); }, encrypt: async () => 'E',
       bumpQuota: async () => true, getQuota: async () => 0, dispatch: async () => {}, lookup: async () => [{ address: '93.184.215.14', family: 4 }], log: () => {} });
     const post = body => h({ requestContext: { http: { method: 'POST', sourceIp: '198.51.100.9' } }, rawPath: '/jobs', headers: {}, body: JSON.stringify({ url: 'https://httpbin.org/forms/post', goal: 'g', expected: { text: 't' }, stacks: ['glazyr'], ...body }) });
-    for (const [provider, apiKey, model] of [['anthropic', KEY, 'gemini-3.8-flash'], ['google', GKEY, 'claude-haiku-5-5'], ['openai', 'sk-' + 'o'.repeat(40), 'gpt-unknown']]) {
+    for (const [provider, apiKey, model] of [['anthropic', KEY, 'gemini-3.5-flash'], ['google', GKEY, 'claude-haiku-5-5'], ['openai', 'sk-' + 'o'.repeat(40), 'gpt-unknown']]) {
       const r = await post({ provider, apiKey, model });
       expect(r.statusCode).toBe(400);
       expect(JSON.parse(r.body).error).toMatch(new RegExp(`^model "${model}" is not offered for provider ${provider} \\(offered: `));
@@ -856,8 +856,8 @@ describe('model selector and Gemini', () => {
         usageMetadata: { promptTokenCount: 120, candidatesTokenCount: 30, thoughtsTokenCount: 12 } }) };
     };
     const tools = [{ name: 'read', description: 'r', parameters: { type: 'object', properties: {} } }, { name: 'navigate', description: 'n', parameters: { type: 'object', properties: { url: { type: 'string' } }, required: ['url'] } }];
-    const r = await P.callModel({ provider: 'google', model: 'gemini-3.8-flash', apiKey: GKEY, system: 'sys', messages: [{ role: 'user', content: 'start' }], tools, fetchImpl });
-    expect(sent[0].url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.8-flash:generateContent');
+    const r = await P.callModel({ provider: 'google', model: 'gemini-3.5-flash', apiKey: GKEY, system: 'sys', messages: [{ role: 'user', content: 'start' }], tools, fetchImpl });
+    expect(sent[0].url).toBe('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.5-flash:generateContent');
     expect(sent[0].url).not.toContain(GKEY);
     expect(sent[0].headers['x-goog-api-key']).toBe(GKEY);
     expect(sent[0].body.systemInstruction).toEqual({ parts: [{ text: 'sys' }] });

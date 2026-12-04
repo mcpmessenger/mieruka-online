@@ -27,7 +27,7 @@ export const MODELS = {
     { id: 'gpt-6-luna', label: 'GPT-6 Luna (fast)', maxTokens: 4096, openai: { reasoning_effort: 'none', tokensField: 'max_completion_tokens' } },
   ],
   google: [
-    { id: 'gemini-3.8-flash', label: 'Gemini 3.8 Flash', maxTokens: 8192, thinking: 'low' },
+    { id: 'gemini-3.5-flash', label: 'Gemini 3.5 Flash', maxTokens: 8192, thinking: 'low' },
     { id: 'gemini-3.1-pro-preview', label: 'Gemini 3.1 Pro (preview)', maxTokens: 8192, thinking: 'low' },
   ],
 };
