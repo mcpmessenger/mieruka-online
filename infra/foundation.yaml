@@ -1,11 +1,16 @@
 AWSTemplateFormatVersion: '2010-09-09'
 Description: >-
   Mieruka Online, Phase 1 foundation: network, KMS key for visitor model keys, job queue, run store and
-  visitor quota table. Every resource carries the tag Project=mieruka (stack tag, propagated).
+  visitor quota table. Every resource carries the tag Project=<Prefix> (stack tag, propagated).
   Public egress from runner boxes is the model API and the task's target host only; AWS service traffic
   (S3, SQS, KMS) goes through VPC endpoints.
 
 Parameters:
+  Prefix:
+    Type: String
+    Default: mieruka-online
+    AllowedPattern: '^mieruka-online(-[a-z0-9]+)?$'
+    Description: Names, exports and the Project tag of this backend. Never "mieruka" (the submitted, frozen backend).
   AvailabilityZone:
     Type: AWS::EC2::AvailabilityZone::Name
     Default: us-east-1a
@@ -24,12 +29,12 @@ Resources:
       CidrBlock: !Ref VpcCidr
       EnableDnsSupport: true          # needed for the interface endpoints' private DNS
       EnableDnsHostnames: true
-      Tags: [{ Key: Name, Value: mieruka }]
+      Tags: [{ Key: Name, Value: !Ref Prefix }]
 
   InternetGateway:
     Type: AWS::EC2::InternetGateway
     Properties:
-      Tags: [{ Key: Name, Value: mieruka }]
+      Tags: [{ Key: Name, Value: !Ref Prefix }]
 
   GatewayAttachment:
     Type: AWS::EC2::VPCGatewayAttachment
@@ -44,13 +49,13 @@ Resources:
       CidrBlock: !Ref SubnetCidr
       AvailabilityZone: !Ref AvailabilityZone
       MapPublicIpOnLaunch: true
-      Tags: [{ Key: Name, Value: mieruka-public }]
+      Tags: [{ Key: Name, Value: !Sub '${Prefix}-public' }]
 
   RouteTable:
     Type: AWS::EC2::RouteTable
     Properties:
       VpcId: !Ref Vpc
-      Tags: [{ Key: Name, Value: mieruka }]
+      Tags: [{ Key: Name, Value: !Ref Prefix }]
 
   DefaultRoute:
     Type: AWS::EC2::Route
@@ -79,7 +84,7 @@ Resources:
         - { IpProtocol: tcp, FromPort: 443, ToPort: 443, CidrIp: !Ref VpcCidr, Description: 'HTTPS from the VPC' }
       SecurityGroupEgress:
         - { IpProtocol: '-1', CidrIp: 127.0.0.1/32, Description: 'no egress needed' }
-      Tags: [{ Key: Name, Value: mieruka-endpoints }]
+      Tags: [{ Key: Name, Value: !Sub '${Prefix}-endpoints' }]
 
   SqsInterfaceEndpoint:               # ~USD 0.01/hour plus data
     Type: AWS::EC2::VPCEndpoint
@@ -113,7 +118,7 @@ Resources:
         - { IpProtocol: tcp, FromPort: 80, ToPort: 80, CidrIp: 0.0.0.0/0, Description: 'HTTP target hosts' }
         - { IpProtocol: udp, FromPort: 53, ToPort: 53, CidrIp: !Ref VpcCidr, Description: 'VPC resolver' }
         - { IpProtocol: tcp, FromPort: 53, ToPort: 53, CidrIp: !Ref VpcCidr, Description: 'VPC resolver' }
-      Tags: [{ Key: Name, Value: mieruka-runner }]
+      Tags: [{ Key: Name, Value: !Sub '${Prefix}-runner' }]
 
   # ── visitor model keys: encrypted at intake, decrypted only on the box ────
   VisitorKeyKmsKey:                   # USD 1/month
@@ -134,20 +139,20 @@ Resources:
 
   VisitorKeyKmsAlias:
     Type: AWS::KMS::Alias
-    Properties: { AliasName: alias/mieruka-visitor-keys, TargetKeyId: !Ref VisitorKeyKmsKey }
+    Properties: { AliasName: !Sub 'alias/${Prefix}-visitor-keys', TargetKeyId: !Ref VisitorKeyKmsKey }
 
   # ── job queue: one message per run; no automatic retries of a visitor run ─
   JobDeadLetterQueue:
     Type: AWS::SQS::Queue
     Properties:
-      QueueName: mieruka-jobs-dead
+      QueueName: !Sub '${Prefix}-jobs-dead'
       SqsManagedSseEnabled: true
       MessageRetentionPeriod: 86400
 
   JobQueue:
     Type: AWS::SQS::Queue
     Properties:
-      QueueName: mieruka-jobs
+      QueueName: !Sub '${Prefix}-jobs'
       SqsManagedSseEnabled: true
       MessageRetentionPeriod: 3600        # a job not picked up within an hour is dropped (and recorded by the sweeper)
       VisibilityTimeout: 1200             # longer than the 10-minute visitor wall-clock cap plus boot time
@@ -162,7 +167,7 @@ Resources:
     DeletionPolicy: Retain                # receipts are records; deleting the stack keeps them
     UpdateReplacePolicy: Retain
     Properties:
-      BucketName: !Sub mieruka-runs-${AWS::AccountId}-${AWS::Region}
+      BucketName: !Sub '${Prefix}-runs-${AWS::AccountId}-${AWS::Region}'
       OwnershipControls: { Rules: [{ ObjectOwnership: BucketOwnerEnforced }] }
       PublicAccessBlockConfiguration: { BlockPublicAcls: true, BlockPublicPolicy: true, IgnorePublicAcls: true, RestrictPublicBuckets: true }
       BucketEncryption:
@@ -191,7 +196,7 @@ Resources:
   QuotaTable:
     Type: AWS::DynamoDB::Table
     Properties:
-      TableName: mieruka-quota
+      TableName: !Sub '${Prefix}-quota'
       BillingMode: PAY_PER_REQUEST
       AttributeDefinitions: [{ AttributeName: pk, AttributeType: S }]
       KeySchema: [{ AttributeName: pk, KeyType: HASH }]
@@ -199,13 +204,13 @@ Resources:
       SSESpecification: { SSEEnabled: true }
 
 Outputs:
-  VpcId: { Value: !Ref Vpc, Export: { Name: mieruka-VpcId } }
-  PublicSubnetId: { Value: !Ref PublicSubnet, Export: { Name: mieruka-PublicSubnetId } }
-  RouteTableId: { Value: !Ref RouteTable, Export: { Name: mieruka-RouteTableId } }
-  RunnerSecurityGroupId: { Value: !Ref RunnerSecurityGroup, Export: { Name: mieruka-RunnerSecurityGroupId } }
-  VisitorKeyKmsKeyArn: { Value: !GetAtt VisitorKeyKmsKey.Arn, Export: { Name: mieruka-VisitorKeyKmsKeyArn } }
-  JobQueueUrl: { Value: !Ref JobQueue, Export: { Name: mieruka-JobQueueUrl } }
-  JobQueueArn: { Value: !GetAtt JobQueue.Arn, Export: { Name: mieruka-JobQueueArn } }
-  JobDeadLetterQueueArn: { Value: !GetAtt JobDeadLetterQueue.Arn, Export: { Name: mieruka-JobDeadLetterQueueArn } }
-  RunBucketName: { Value: !Ref RunBucket, Export: { Name: mieruka-RunBucketName } }
-  QuotaTableName: { Value: !Ref QuotaTable, Export: { Name: mieruka-QuotaTableName } }
+  VpcId: { Value: !Ref Vpc, Export: { Name: !Sub '${Prefix}-VpcId' } }
+  PublicSubnetId: { Value: !Ref PublicSubnet, Export: { Name: !Sub '${Prefix}-PublicSubnetId' } }
+  RouteTableId: { Value: !Ref RouteTable, Export: { Name: !Sub '${Prefix}-RouteTableId' } }
+  RunnerSecurityGroupId: { Value: !Ref RunnerSecurityGroup, Export: { Name: !Sub '${Prefix}-RunnerSecurityGroupId' } }
+  VisitorKeyKmsKeyArn: { Value: !GetAtt VisitorKeyKmsKey.Arn, Export: { Name: !Sub '${Prefix}-VisitorKeyKmsKeyArn' } }
+  JobQueueUrl: { Value: !Ref JobQueue, Export: { Name: !Sub '${Prefix}-JobQueueUrl' } }
+  JobQueueArn: { Value: !GetAtt JobQueue.Arn, Export: { Name: !Sub '${Prefix}-JobQueueArn' } }
+  JobDeadLetterQueueArn: { Value: !GetAtt JobDeadLetterQueue.Arn, Export: { Name: !Sub '${Prefix}-JobDeadLetterQueueArn' } }
+  RunBucketName: { Value: !Ref RunBucket, Export: { Name: !Sub '${Prefix}-RunBucketName' } }
+  QuotaTableName: { Value: !Ref QuotaTable, Export: { Name: !Sub '${Prefix}-QuotaTableName' } }

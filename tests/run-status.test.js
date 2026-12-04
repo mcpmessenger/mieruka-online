@@ -268,7 +268,7 @@ describe('5. a failed receipt opens with expected vs observed and the reason', (
 // ── the stuck queue (c24a82da): every queued run says why it waits, and none waits forever ───────────
 function inlineCode(fn) {
   const yaml = fs.readFileSync(path.join(ROOT, 'infra', 'compute.yaml'), 'utf8');
-  const start = yaml.indexOf(`FunctionName: ${fn}`);
+  const start = yaml.indexOf(`FunctionName: !Sub '\${Prefix}-${fn}'`);
   const z = yaml.indexOf('ZipFile: |', start) + 'ZipFile: |'.length;
   const end = yaml.indexOf('      Tags:', z);
   return yaml.slice(z, end).split('\n').map(l => l.replace(/^ {10}/, '')).join('\n').trim();
@@ -283,7 +283,7 @@ const cmd = name => class { constructor(input) { this.name = name; this.input = 
 
 describe('queue: dispatcher state, queue timeout, and the status page', () => {
   test('inline Lambda code stays under the 4,096-character ZipFile limit', () => {
-    for (const fn of ['mieruka-dispatcher', 'mieruka-sweeper']) expect(inlineCode(fn).length).toBeLessThan(4096);
+    for (const fn of ['dispatcher', 'sweeper']) expect(inlineCode(fn).length).toBeLessThan(4096);
   });
 
   test('the dispatcher records its decision, and a failed launch, where queued runs can read it', async () => {
@@ -293,11 +293,11 @@ describe('queue: dispatcher state, queue timeout, and the status page', () => {
       '@aws-sdk/client-ec2': { EC2Client: class { async send(c) { if (c.name === 'run') { if (runErr) throw Object.assign(new Error('explicit deny'), { name: 'UnauthorizedOperation' }); return { Instances: [{ InstanceId: 'i-new' }] }; } return { Reservations: [] }; } }, DescribeInstancesCommand: cmd('desc'), RunInstancesCommand: cmd('run') },
       '@aws-sdk/client-s3': { S3Client: class { async send(c) { puts.push(c.input); } }, PutObjectCommand: cmd('put') },
     });
-    const env = { MAX_CONCURRENT: '2', BUCKET: 'b', QUEUE_URL: 'q', SUBNET_ID: 's', LAUNCH_TEMPLATE_ID: 'lt' };
-    const ok = await loadLambda(inlineCode('mieruka-dispatcher'), mods(false), env)();
+    const env = { MAX_CONCURRENT: '2', BUCKET: 'b', QUEUE_URL: 'q', SUBNET_ID: 's', LAUNCH_TEMPLATE_ID: 'lt', PROJECT: 'mieruka-online' };
+    const ok = await loadLambda(inlineCode('dispatcher'), mods(false), env)();
     expect(ok).toMatchObject({ waiting: 1, boxes: 0, launched: ['i-new'], launchError: null });
     expect(puts[0].Key).toBe('dispatch/state.json');
-    await expect(loadLambda(inlineCode('mieruka-dispatcher'), mods(true), env)()).rejects.toThrow(/UnauthorizedOperation/);
+    await expect(loadLambda(inlineCode('dispatcher'), mods(true), env)()).rejects.toThrow(/UnauthorizedOperation/);
     expect(JSON.parse(puts[1].Body).launchError).toMatch(/UnauthorizedOperation: explicit deny/);
   });
 
@@ -318,7 +318,7 @@ describe('queue: dispatcher state, queue timeout, and the status page', () => {
         if (c.name === 'put') store.set(c.input.Key, { body: JSON.parse(c.input.Body), at: now });
       } }, PutObjectCommand: cmd('put'), GetObjectCommand: cmd('get'), ListObjectsV2Command: cmd('list') },
     };
-    const out = await loadLambda(inlineCode('mieruka-sweeper'), mods, { MAX_AGE_MINUTES: '35', DLQ_URL: 'dlq', BUCKET: 'b', QUEUE_TIMEOUT_MINUTES: '45' })();
+    const out = await loadLambda(inlineCode('sweeper'), mods, { MAX_AGE_MINUTES: '35', DLQ_URL: 'dlq', BUCKET: 'b', QUEUE_TIMEOUT_MINUTES: '45' })();
     expect(out.expired).toEqual(['old-queued']);
     const failed = store.get('jobs/old-queued.json').body;
     expect(failed).toMatchObject({ status: 'failed', expired: true, stack: 'playwright' });

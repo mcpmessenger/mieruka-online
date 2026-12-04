@@ -3,9 +3,14 @@ Description: >-
   Mieruka Online, Phase 1 job intake: a Lambda behind a public function URL (the Vercel site proxies to
   it). It validates tasks, refuses private targets before launch, encrypts the visitor's model key with
   KMS bound to the job id, queues one job per stack, applies the per-visitor daily run cap and serves
-  hosted receipts. Tagged Project=mieruka.
+  hosted receipts. Tagged Project=<Prefix>.
 
 Parameters:
+  Prefix:
+    Type: String
+    Default: mieruka-online
+    AllowedPattern: '^mieruka-online(-[a-z0-9]+)?$'
+    Description: Names, exports and the Project tag of this backend. Never "mieruka" (the submitted, frozen backend).
   CodeBucket: { Type: String }
   CodeKey: { Type: String }
   IpSalt: { Type: String, NoEcho: true }
@@ -17,7 +22,7 @@ Resources:
   ApiRole:
     Type: AWS::IAM::Role
     Properties:
-      RoleName: mieruka-api
+      RoleName: !Sub '${Prefix}-api'
       AssumeRolePolicyDocument:
         Version: '2012-10-17'
         Statement: [{ Effect: Allow, Principal: { Service: lambda.amazonaws.com }, Action: 'sts:AssumeRole' }]
@@ -29,42 +34,42 @@ Resources:
             Statement:
               - Effect: Allow
                 Action: 'kms:Encrypt'
-                Resource: !ImportValue mieruka-VisitorKeyKmsKeyArn
+                Resource: !ImportValue { 'Fn::Sub': '${Prefix}-VisitorKeyKmsKeyArn' }
                 Condition: { StringEquals: { 'kms:EncryptionContext:purpose': mieruka-visitor-key } }
-              - { Effect: Allow, Action: 'sqs:SendMessage', Resource: !ImportValue mieruka-JobQueueArn }
+              - { Effect: Allow, Action: 'sqs:SendMessage', Resource: !ImportValue { 'Fn::Sub': '${Prefix}-JobQueueArn' } }
               - Effect: Allow
                 Action: ['s3:GetObject', 's3:PutObject']
                 Resource:
                   - !Sub
                     - 'arn:aws:s3:::${B}/receipts/*'
-                    - { B: !ImportValue mieruka-RunBucketName }
+                    - { B: !ImportValue { 'Fn::Sub': '${Prefix}-RunBucketName' } }
                   - !Sub
                     - 'arn:aws:s3:::${B}/jobs/*'
-                    - { B: !ImportValue mieruka-RunBucketName }
+                    - { B: !ImportValue { 'Fn::Sub': '${Prefix}-RunBucketName' } }
               - Effect: Allow                  # the dispatcher's last decision, shown on a queued run's status page
                 Action: 's3:GetObject'
-                Resource: !Sub ['arn:aws:s3:::${B}/dispatch/*', { B: !ImportValue mieruka-RunBucketName }]
+                Resource: !Sub ['arn:aws:s3:::${B}/dispatch/*', { B: !ImportValue { 'Fn::Sub': '${Prefix}-RunBucketName' } }]
               - Effect: Allow
                 Action: 's3:ListBucket'
                 Resource: !Sub
                   - 'arn:aws:s3:::${B}'
-                  - { B: !ImportValue mieruka-RunBucketName }
+                  - { B: !ImportValue { 'Fn::Sub': '${Prefix}-RunBucketName' } }
                 Condition: { StringLike: { 's3:prefix': ['receipts/*', 'jobs/*'] } }   # jobs/: the in-flight list on /hosted
               - Effect: Allow
                 Action: ['dynamodb:UpdateItem', 'dynamodb:GetItem']   # GetItem: the runs-left line reads the same counter
                 Resource: !Sub
                   - 'arn:aws:dynamodb:${AWS::Region}:${AWS::AccountId}:table/${T}'
-                  - { T: !ImportValue mieruka-QuotaTableName }
+                  - { T: !ImportValue { 'Fn::Sub': '${Prefix}-QuotaTableName' } }
               - Effect: Allow
                 Action: 'lambda:InvokeFunction'
                 Resource: !Sub
                   - 'arn:aws:lambda:${AWS::Region}:${AWS::AccountId}:function:${F}'
-                  - { F: !ImportValue mieruka-DispatcherFunctionName }
+                  - { F: !ImportValue { 'Fn::Sub': '${Prefix}-DispatcherFunctionName' } }
 
   ApiFunction:
     Type: AWS::Lambda::Function
     Properties:
-      FunctionName: mieruka-api
+      FunctionName: !Sub '${Prefix}-api'
       Description: Mieruka hosted job intake and receipt reads
       Runtime: nodejs22.x
       Handler: infra/api/index.handler
@@ -75,16 +80,16 @@ Resources:
       Code: { S3Bucket: !Ref CodeBucket, S3Key: !Ref CodeKey }
       Environment:
         Variables:
-          QUEUE_URL: !ImportValue mieruka-JobQueueUrl
-          BUCKET: !ImportValue mieruka-RunBucketName
-          KMS_KEY_ARN: !ImportValue mieruka-VisitorKeyKmsKeyArn
-          TABLE: !ImportValue mieruka-QuotaTableName
-          DISPATCHER_NAME: !ImportValue mieruka-DispatcherFunctionName
+          QUEUE_URL: !ImportValue { 'Fn::Sub': '${Prefix}-JobQueueUrl' }
+          BUCKET: !ImportValue { 'Fn::Sub': '${Prefix}-RunBucketName' }
+          KMS_KEY_ARN: !ImportValue { 'Fn::Sub': '${Prefix}-VisitorKeyKmsKeyArn' }
+          TABLE: !ImportValue { 'Fn::Sub': '${Prefix}-QuotaTableName' }
+          DISPATCHER_NAME: !ImportValue { 'Fn::Sub': '${Prefix}-DispatcherFunctionName' }
           DAILY_CAP: !Ref DailyRunCap
           IP_SALT: !Ref IpSalt
           PROXY_SECRET_SHA256: !Ref ProxySecretSha256
           OPERATOR_TOKEN_SHA256: !Ref OperatorTokenSha256
-      Tags: [{ Key: Project, Value: mieruka }]
+      Tags: [{ Key: Project, Value: !Ref Prefix }]
 
   ApiFunctionUrl:
     Type: AWS::Lambda::Url
@@ -99,4 +104,4 @@ Resources:
     Properties: { FunctionName: !Ref ApiFunction, Action: 'lambda:InvokeFunction', Principal: '*', InvokedViaFunctionUrl: true }
 
 Outputs:
-  ApiUrl: { Value: !GetAtt ApiFunctionUrl.FunctionUrl, Export: { Name: mieruka-ApiUrl } }
+  ApiUrl: { Value: !GetAtt ApiFunctionUrl.FunctionUrl, Export: { Name: !Sub '${Prefix}-ApiUrl' } }

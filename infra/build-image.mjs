@@ -1,10 +1,10 @@
 /**
  * build-image.mjs — build the runner box image (AMI) from the committed HEAD.
  *
- *   node infra/build-image.mjs            (needs the mieruka-foundation stack and the AWS CLI)
+ *   node infra/build-image.mjs            (needs the <prefix>-foundation stack and the AWS CLI; prefix: infra/prefix.mjs)
  *
  *   1. git archive HEAD -> s3://<run bucket>/artifacts/images/<commit>.tar, presigned for one hour
- *   2. launch a builder instance (Ubuntu 24.04, tagged Project=mieruka) with infra/box/build.sh as user-data
+ *   2. launch a builder instance (Ubuntu 24.04, tagged Project=<prefix>) with infra/box/build.sh as user-data
  *   3. follow the serial console until MIERUKA-BUILD-OK or MIERUKA-BUILD-FAILED (40 min limit)
  *   4. OK: image the stopped builder, wait until available, terminate the builder, write infra/images/<ami>.json
  *      FAILED or timeout: save the console output, terminate the builder, exit 1 (no image)
@@ -13,6 +13,7 @@ import { execFileSync } from 'child_process';
 import fs from 'fs';
 import path from 'path';
 import { fileURLToPath } from 'url';
+import { PREFIX, stackName } from './prefix.mjs';
 import { fillBuildScript, consoleText, buildStatus, manifestFromConsole } from './build-script.js';
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -25,7 +26,7 @@ const awsJson = (...a) => JSON.parse(aws(...a) || 'null');
 const git = (...a) => execFileSync('git', a, { cwd: ROOT, encoding: 'utf8' }).trim();
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const log = (...a) => console.log(`[${new Date().toISOString()}]`, ...a);
-const TAGS = kind => `ResourceType=${kind},Tags=[{Key=Project,Value=mieruka},{Key=Role,Value=image-builder},{Key=Name,Value=mieruka-image-builder}]`;
+const TAGS = kind => `ResourceType=${kind},Tags=[{Key=Project,Value=${PREFIX}},{Key=Role,Value=image-builder},{Key=Name,Value=${PREFIX}-image-builder}]`;
 
 // tracked changes only: the image is built from the archive of HEAD, which never contains untracked files
 const finishIdx = process.argv.indexOf('--finish');
@@ -33,7 +34,7 @@ const FINISH = finishIdx !== -1 ? process.argv[finishIdx + 1] : null;
 const dirty = FINISH ? '' : git('status', '--porcelain', '--untracked-files=no', '--', 'harness', 'app', 'infra', 'package.json', 'package-lock.json');
 if (dirty) throw new Error(`commit first: the image bakes HEAD, and these paths have changes:\n${dirty}`);
 const commit = FINISH ? null : git('rev-parse', 'HEAD');
-const out = Object.fromEntries(awsJson('cloudformation', 'describe-stacks', '--stack-name', 'mieruka-foundation').Stacks[0].Outputs.map(o => [o.OutputKey, o.OutputValue]));
+const out = Object.fromEntries(awsJson('cloudformation', 'describe-stacks', '--stack-name', stackName('foundation')).Stacks[0].Outputs.map(o => [o.OutputKey, o.OutputValue]));
 
 let builder, baseAmi, console_ = '', result = null;
 if (FINISH) {
@@ -111,7 +112,7 @@ aws('ec2', 'wait', 'instance-stopped', '--instance-ids', builder);
 
 // 4. image
 const name = `mieruka-runner-${new Date().toISOString().slice(0, 10).replace(/-/g, '')}-${imageCommit.slice(0, 7)}-${Date.now().toString(36)}`;
-const tagImage = kind => `ResourceType=${kind},Tags=[{Key=Project,Value=mieruka},{Key=Role,Value=runner-image},{Key=Name,Value=${name}},{Key=GitCommit,Value=${imageCommit}}]`;
+const tagImage = kind => `ResourceType=${kind},Tags=[{Key=Project,Value=${PREFIX}},{Key=Role,Value=runner-image},{Key=Name,Value=${name}},{Key=GitCommit,Value=${imageCommit}}]`;
 const ami = awsJson('ec2', 'create-image', '--instance-id', builder, '--name', name, '--description', `Mieruka runner box, harness ${imageCommit.slice(0, 12)}${manifest ? `, Glazyr ${manifest.versions.glazyr.version}, Playwright MCP ${manifest.versions.playwrightMcp.version}` : ''}`,
   '--tag-specifications', tagImage('image'), tagImage('snapshot')).ImageId;
 log('image', ami, name);
