@@ -16,7 +16,7 @@ import path from 'path';
 import crypto from 'crypto';
 
 /** Display names. A stack id with no entry here is shown by its id. */
-export const STACK_LABELS = { glazyr: 'Glazyr MCP', playwright: 'Playwright MCP', cdp: 'raw CDP', axtree: 'AX Tree (raw CDP)' };
+export const STACK_LABELS = { glazyr: 'Glazyr MCP', playwright: 'Playwright MCP', cdp: 'raw CDP', axtree: 'AX Tree (raw CDP)', 'browser-use': 'Browser Use' };
 export const CORE_STACKS = ['glazyr', 'playwright', 'cdp'];
 export const SCENARIO_ORDER = ['s1', 's2', 's3', 's4'];
 export const stackLabel = id => STACK_LABELS[id] ?? id;

@@ -20,7 +20,7 @@ import { checkTarget, TargetRefused } from '../../harness/hosted/targets.js';
 import { keyShapeProblem, PROVIDERS, redact, resolveModel, publicModelList } from '../../harness/hosted/providers.js';
 import { invalidStackReceipt } from '../../harness/intake.js';
 
-export const TASK_STACKS = ['playwright', 'glazyr', 'axtree'];
+export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'browser-use'];
 export const DISCLOSURE = 'Hosted runs load first-party resources only; cross-host subresources are blocked by egress policy.';
 const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 export const IN_FLIGHT = ['queued', 'running', 'verifying'];

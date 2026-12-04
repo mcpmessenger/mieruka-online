@@ -18,7 +18,7 @@ import { verifyEndState } from './verify-task.js';
 import { redact } from './providers.js';
 import { VERIFY_METHOD, VERIFY_METHOD_ID, readGlazyrPageState, readPlaywrightPageState, readPuppeteerPageState } from './page-state.js';
 
-export const TASK_STACKS = ['playwright', 'glazyr', 'axtree'];
+export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'browser-use'];
 // MCP connect, including the server's initialize answer (Playwright MCP's first start on a fresh box is slow)
 export const CONNECT_TIMEOUT_MS = 180_000;
 
@@ -43,12 +43,13 @@ async function readStdin() {
 /** The line the supervisor watches for to mark the job "verifying" (the agent has stopped; the verifier reads the page). */
 export const PHASE_VERIFYING = 'MIERUKA-PHASE verifying';
 
-export async function runTask(job, apiKey, { onPhase } = {}) {
+export async function runTask(job, apiKey, opts = {}) {
+  const { onPhase } = opts;
   const startedMs = Date.now();
   const served = createCounter({ cap: job.caps.tokens * 2 });   // hard backstop; the agent stops at caps.tokens first
   const verification = createCounter({ cap: null });
   const sw = switchableCounter(served);
-  let agent = null, pageState = null, pageStateError = null, setupError = null;
+  let agent = null, pageState = null, pageStateError = null, setupError = null, browserUse = null;
 
   // readPageState: the verifier's read of the final page from the browser itself (page-state/v2), not the run's tokens
   const drive = async (session, readPageState) => {
@@ -61,7 +62,13 @@ export async function runTask(job, apiKey, { onPhase } = {}) {
 
   try {
     if (!TASK_STACKS.includes(job.stack)) throw new Error(`stack ${job.stack} is not available for tasks (available: ${TASK_STACKS.join(', ')})`);
-    if (job.stack === 'axtree') {
+    if (job.stack === 'browser-use') {
+      // Browser Use runs its own agent loop (browser-use 1.0.9 on the box); the adapter reads the final page itself
+      const { runBrowserUse } = await import('./browser-use.js');
+      const r = await (opts.runBrowserUse ?? runBrowserUse)({ job, apiKey, served });
+      agent = r.agent; pageState = r.pageState; pageStateError = r.pageStateError; browserUse = r.facts;
+      try { onPhase?.('verifying'); } catch { /* status reporting never affects the run */ }
+    } else if (job.stack === 'axtree') {
       const { runAxtreeSession } = await import('../adapters/axtree.js');
       await runAxtreeSession({ counter: sw, run: (session, { page }) => drive(session, () => readPuppeteerPageState(page)) });
     } else {
@@ -88,6 +95,7 @@ export async function runTask(job, apiKey, { onPhase } = {}) {
     agent: { provider: job.provider, model: job.model, turns: agent?.turns ?? 0, modelUsage: agent?.modelUsage ?? { input: 0, output: 0 }, claim: agent?.agentClaim ?? null, steps: agent?.steps ?? [], error: agent?.error ?? setupError ?? null, resultCharLimit: MAX_RESULT_CHARS },
     verifier: { ...verdict, methodId: VERIFY_METHOD_ID, method: VERIFY_METHOD, verificationReadTokens: verification.getTotals().tokensTotal, ...(pageStateError ? { pageStateError } : {}) },
     stoppedBy,
+    ...(browserUse ? { browserUse } : {}),
   };
   return JSON.parse(redact(JSON.stringify(out), apiKey));
 }

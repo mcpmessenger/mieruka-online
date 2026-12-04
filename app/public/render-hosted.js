@@ -18,6 +18,7 @@ function versionsTable(v) {
     ['Playwright MCP', v.playwrightMcp && `${v.playwrightMcp.package}@${String(v.playwrightMcp.version).replace(/^Version\s+/, '')} (Playwright ${v.playwrightMcp.playwright}, ${v.playwrightMcp.browser})`],
     ['raw CDP', v.rawCdp && `${v.rawCdp.driver}, ${v.rawCdp.browser}`],
     ['AX Tree (raw CDP)', v.axtree && `${v.axtree.perceptionFormat}, ${v.axtree.browser}`],
+    ['Browser Use', v.browserUse && `${v.browserUse.package}==${v.browserUse.version} (Python ${v.browserUse.python}, ${v.browserUse.browser}; installed set sha256 ${String(v.browserUse.freezeSha256 ?? '').slice(0, 12)})`],
     ['Node / OS', `${v.node ?? ''} / Ubuntu ${v.ubuntu ?? ''}`],
   ].filter(r => r[1]);
   return `<h2>Versions on the runner box</h2><div class="table-wrap"><table class="receipt-table"><tbody>${rows.map(([k, val]) => `<tr><td>${esc(k)}</td><td><code>${esc(val)}</code></td></tr>`).join('')}</tbody></table></div>`;
@@ -35,6 +36,17 @@ function callsTable(result) {
 export function verifierMethod(v) {
   if (v.methodId) return `<p class="note"><strong>Method:</strong> <code>${esc(v.methodId)}</code> — ${esc(v.method ?? '')}</p>`;
   return `<p class="note"><strong>Method:</strong> <code>v1: the stack's own read</code> — ${esc(v.method ?? '')}. This verdict is not comparable with verdicts by method page-state/v2, which read the final page from the browser itself.</p>`;
+}
+
+/** Shown on every Browser Use receipt and wherever its served figure is compared (harness/hosted/browser-use.js SERVED_DISCLOSURE). */
+export const BROWSER_USE_DISCLOSURE = 'Browser Use\u2019s model writes code and reads what the code prints \u2014 its served tokens are printed output, not a page representation.';
+export const isBrowserUse = rec => (rec?.receipt?.stacks?.[0]?.stack ?? rec?.stack) === 'browser-use';
+
+function browserUseNote(rec) {
+  const f = rec.browserUse ?? {};
+  const shots = f.screenshots ? ` Screenshots the agent took: ${fmt(f.screenshots.count)} (${fmt(f.screenshots.bytes)} bytes), recorded as a count and size, not as tokens.` : '';
+  const own = f.agentReportedSuccess === true || f.agentReportedSuccess === false ? ` Browser Use\u2019s own finish verdict (recorded, not used): ${f.agentReportedSuccess ? 'success' : 'not successful'}.` : '';
+  return `<p class="note browser-use-disclosure"><strong>${esc(BROWSER_USE_DISCLOSURE)}</strong>${esc(shots)}${esc(own)}</p>`;
 }
 
 /** Did this run fail (not completed, or completed without a PASS)? */
@@ -130,6 +142,7 @@ export function renderHostedReceipt(rec, id) {
       <td><strong>${esc(stackLabel(s.stack))}</strong></td><td class="num">${s.status === 'INVALID' ? 'not scored' : fmt(s.tokensTotal)}</td><td class="num">${fmt(s.latencyMs)} ms</td>
       <td>${isLimitStopped(rec) ? '<span class="muted">LIMIT-STOPPED</span>' : s.status === 'INVALID' ? '<span class="fail">INVALID</span>' : s.success ? '<span class="pass">PASS</span>' : '<span class="fail">FAIL</span>'}</td></tr>
       ${s.invalidReason ? `<tr><td colspan="4"><span class="cell-sub">Not scored: ${esc(s.invalidReason)}</span></td></tr>` : ''}</tbody></table></div>` : ''}
+    ${isBrowserUse(rec) ? browserUseNote(rec) : ''}
     ${task}
     ${v ? `<h2>Verifier</h2><p>${verdict} — ${esc(v.reason)}</p>${verifierMethod(v)}${evidence}${v.evidence?.pageExcerpt ? `<p class="note">Final page text (start, from the browser): <span class="cell-sub">${esc(v.evidence.pageExcerpt)}</span></p>` : ''}` : ''}
     ${agent}
@@ -283,6 +296,7 @@ export function resultSummary(rec, id) {
     failed,
     failureHtml: failed || limited ? failureSummary(rec) : '',
     receiptUrl: `/receipts/${id}`,
+    servedNote: isBrowserUse(rec) ? BROWSER_USE_DISCLOSURE : null,
   };
 }
 
@@ -346,7 +360,8 @@ export function renderRunPage() {
       <div class="field"><label>Stacks</label>
         <label><input type="checkbox" name="stack" value="glazyr" checked> Glazyr MCP</label>
         <label><input type="checkbox" name="stack" value="playwright" checked> Playwright MCP</label>
-        <label><input type="checkbox" name="stack" value="axtree"> AX Tree (raw CDP)</label></div>
+        <label><input type="checkbox" name="stack" value="axtree"> AX Tree (raw CDP)</label>
+        <label><input type="checkbox" name="stack" value="browser-use"> Browser Use</label></div>
       <div class="field"><label for="provider">Model provider</label><select id="provider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="google">Google (Gemini)</option></select></div>
       <div class="field"><label for="model">Model</label><select id="model" aria-describedby="model-note"><option value="">Provider default</option></select><span id="model-note" class="cell-sub">The list comes from the server: only models the runner can run are offered. Leave it on the default to run the provider's default model.</span></div>
       <div class="field"><label for="key">API key</label><input id="key" type="password" required autocomplete="off" aria-describedby="key-note"><span id="key-note" class="cell-sub">Your Anthropic, OpenAI, or Google API key, for the provider chosen above. Used in memory for this run only — never saved. See the <a href="/privacy">privacy policy</a>.</span></div>
@@ -385,6 +400,7 @@ export function renderRunPage() {
           if (res.missing) row(dl, 'Result', 'no receipt is available for this run');
           else {
             row(dl, 'Served tokens', num(res.servedTokens));
+            if (res.servedNote) dl.appendChild(el('p', 'cell-sub served-note', res.servedNote));
             row(dl, 'Model tokens', res.modelTokens ? num(res.modelTokens.input) + ' in / ' + num(res.modelTokens.output) + ' out' + (res.model ? ' (' + res.model + ')' : '') : '\\u2014');
             row(dl, 'Duration', res.durationMs == null ? '\\u2014' : (res.durationMs / 1000).toFixed(1) + ' s');
             var e = res.expected || {};
@@ -423,6 +439,8 @@ export function renderRunPage() {
           ol.appendChild(li);
         });
         box.appendChild(ol);
+        var notes = done.filter(function (r) { return r.result.servedNote; }).map(function (r) { return r.result.servedNote; });
+        if (notes.length) box.appendChild(el('p', 'cell-sub served-note', notes[0]));
         return box;
       }
       function render() {

@@ -90,7 +90,7 @@ function runAsRunner(args, { timeoutMs, env = {}, input = null, onStdout = null,
       env: {
         PATH: '/usr/local/bin:/usr/bin:/bin', HOME: '/home/runner', LANG: 'C.UTF-8',
         MIERUKA_GLAZYR_MODE: 'native', MIERUKA_GLAZYR_INSTALL: '/opt/mieruka/glazyr', MIERUKA_GLAZYR_HOME: '/var/lib/mieruka/glazyr-home',
-        PLAYWRIGHT_BROWSERS_PATH: '/opt/mieruka/ms-playwright', CDP_CHROME_PATH: MANIFEST.chromiumPath,
+        PLAYWRIGHT_BROWSERS_PATH: '/opt/mieruka/ms-playwright', CDP_CHROME_PATH: MANIFEST.chromiumPath, TIKTOKEN_CACHE_DIR: '/opt/mieruka/bu/tiktoken',
         npm_config_offline: 'true', npm_config_update_notifier: 'false', NO_UPDATE_NOTIFIER: '1',
         ...env,
       },
@@ -264,7 +264,7 @@ async function jobTask(job, cfg) {
   const stoppedBy = r.killedBy ?? doc.stoppedBy ?? null;
   return {
     status: stoppedBy ? 'stopped' : doc.agent?.error ? 'failed' : 'done', stoppedBy, runId: job.jobId, receipt, results: [doc.result],
-    task: doc.task, agent: doc.agent, verifier: doc.verifier, egress, stderrTail,
+    task: doc.task, agent: doc.agent, verifier: doc.verifier, ...(doc.browserUse ? { browserUse: doc.browserUse } : {}), egress, stderrTail,
     costNote: config.modelRate?.[job.model] === undefined ? `estimatedCostUSD uses harness/config.json rates; none is configured for ${job.model}, so it reads 0` : null,
   };
 }
