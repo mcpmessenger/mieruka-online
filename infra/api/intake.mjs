@@ -23,7 +23,7 @@ import { invalidStackReceipt } from '../../harness/intake.js';
 export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'browser-use'];
 /** Browser Use is unlisted until the runner image that can run it passes acceptance: a visitor's request for it is
  *  refused; an operator launch (acceptance runs) is accepted. Keep equal to app/public/data.js BROWSER_USE_LISTED. */
-export const BROWSER_USE_LISTED = false;
+export const BROWSER_USE_LISTED = true;
 export const UNLISTED_PROBLEM = 'browser-use is not available yet (its runner image has not passed acceptance)';
 export const DISCLOSURE = 'Hosted runs load first-party resources only; cross-host subresources are blocked by egress policy.';
 const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
