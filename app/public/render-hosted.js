@@ -16,7 +16,7 @@ function versionsTable(v) {
   const rows = [
     ['Glazyr MCP', v.glazyr && `${v.glazyr.package}@${v.glazyr.version} (browser bundle ${v.glazyr.browserBundle})`],
     ['Playwright MCP', v.playwrightMcp && `${v.playwrightMcp.package}@${String(v.playwrightMcp.version).replace(/^Version\s+/, '')} (Playwright ${v.playwrightMcp.playwright}, ${v.playwrightMcp.browser})`],
-    ['raw CDP', v.rawCdp && `${v.rawCdp.driver}, ${v.rawCdp.browser}`],
+    ['raw CDP', v.rawCdp && `${v.rawCdp.driver}${v.rawCdp.version ? ` ${v.rawCdp.version}` : ''}, ${v.rawCdp.browser}${v.rawCdp.lockSha256 ? `; installed set (package-lock.json) sha256 ${String(v.rawCdp.lockSha256).slice(0, 12)}` : ''}`],
     ['AX Tree (raw CDP)', v.axtree && `${v.axtree.perceptionFormat}, ${v.axtree.browser}`],
     ['Browser Use', v.browserUse && `${v.browserUse.package}==${v.browserUse.version} (Python ${v.browserUse.python}, ${v.browserUse.browser}; installed set sha256 ${String(v.browserUse.freezeSha256 ?? '').slice(0, 12)})`],
     ['Node / OS', `${v.node ?? ''} / Ubuntu ${v.ubuntu ?? ''}`],
@@ -361,6 +361,7 @@ export function renderRunPage() {
         <label><input type="checkbox" name="stack" value="glazyr" checked> Glazyr MCP</label>
         <label><input type="checkbox" name="stack" value="playwright" checked> Playwright MCP</label>
         <label><input type="checkbox" name="stack" value="axtree"> AX Tree (raw CDP)</label>
+        <label><input type="checkbox" name="stack" value="cdp"> raw CDP</label>
         ${BROWSER_USE_LISTED ? '<label><input type="checkbox" name="stack" value="browser-use"> Browser Use</label>' : ''}</div>
       <div class="field"><label for="provider">Model provider</label><select id="provider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="google">Google (Gemini)</option></select></div>
       <div class="field"><label for="model">Model</label><select id="model" aria-describedby="model-note"><option value="">Provider default</option></select><span id="model-note" class="cell-sub">The list comes from the server: only models the runner can run are offered. Leave it on the default to run the provider's default model.</span></div>

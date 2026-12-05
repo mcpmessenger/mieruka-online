@@ -3,7 +3,7 @@
  *
  *   node harness/hosted/run-task.js <job.json> <out.json>     (the model API key arrives on stdin)
  *
- * job.json: { jobId, stack: "playwright"|"glazyr"|"axtree", url, goal, expected: { text?, url? },
+ * job.json: { jobId, stack: "playwright"|"glazyr"|"axtree"|"cdp"|"browser-use", url, goal, expected: { text?, url? },
  *             provider, model, caps: { tokens, wallClockMs, maxTurns } }   (no key)
  * The key is read from stdin into memory, used for the model calls, and never written anywhere:
  * every string this process writes passes through redact().
@@ -18,7 +18,7 @@ import { verifyEndState } from './verify-task.js';
 import { redact } from './providers.js';
 import { VERIFY_METHOD, VERIFY_METHOD_ID, readGlazyrPageState, readPlaywrightPageState, readPuppeteerPageState } from './page-state.js';
 
-export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'browser-use'];
+export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'cdp', 'browser-use'];
 // MCP connect, including the server's initialize answer (Playwright MCP's first start on a fresh box is slow)
 export const CONNECT_TIMEOUT_MS = 180_000;
 
@@ -68,6 +68,10 @@ export async function runTask(job, apiKey, opts = {}) {
       const r = await (opts.runBrowserUse ?? runBrowserUse)({ job, apiKey, served });
       agent = r.agent; pageState = r.pageState; pageStateError = r.pageStateError; browserUse = r.facts;
       try { onPhase?.('verifying'); } catch { /* status reporting never affects the run */ }
+    } else if (job.stack === 'cdp') {
+      // raw CDP: the full DOM on every read (harness/adapters/cdp.js's representation), no MCP layer
+      const { runCdpSession } = await import('./cdp-session.js');
+      await (opts.runCdpSession ?? runCdpSession)({ counter: sw, run: (session, { page }) => drive(session, () => readPuppeteerPageState(page)) });
     } else if (job.stack === 'axtree') {
       const { runAxtreeSession } = await import('../adapters/axtree.js');
       await runAxtreeSession({ counter: sw, run: (session, { page }) => drive(session, () => readPuppeteerPageState(page)) });

@@ -20,7 +20,7 @@ import { checkTarget, TargetRefused } from '../../harness/hosted/targets.js';
 import { keyShapeProblem, PROVIDERS, redact, resolveModel, publicModelList } from '../../harness/hosted/providers.js';
 import { invalidStackReceipt } from '../../harness/intake.js';
 
-export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'browser-use'];
+export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'cdp', 'browser-use'];
 /** Browser Use is unlisted until the runner image that can run it passes acceptance: a visitor's request for it is
  *  refused; an operator launch (acceptance runs) is accepted. Keep equal to app/public/data.js BROWSER_USE_LISTED. */
 export const BROWSER_USE_LISTED = true;

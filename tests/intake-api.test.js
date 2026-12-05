@@ -58,7 +58,7 @@ describe('job flow', () => {
   test('input checks name the problem', async () => {
     const h = harness();
     const cases = [
-      [{ goal: '' }, /goal is required/], [{ expected: {} }, /expected end-state is required/], [{ stacks: ['cdp'] }, /stacks must be/],
+      [{ goal: '' }, /goal is required/], [{ expected: {} }, /expected end-state is required/], [{ stacks: ['no-such-stack'] }, /stacks must be/],
       [{ provider: 'other' }, /provider must be/], [{ apiKey: 'nope' }, /malformed/], [{ apiKey: 'sk-proj-' + 'x'.repeat(40) }, /starts with sk-ant-/],
       [{ expected: { url: 'ftp://x' } }, /expected.url/],
     ];

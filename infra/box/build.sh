@@ -138,16 +138,18 @@ fetch https://ip-ranges.amazonaws.com/ip-ranges.json | jq '[.prefixes[] | select
 test "$(jq length /opt/mieruka/s3-ranges.json)" -gt 0
 
 step "manifest"
+PUPPETEER_VERSION=$(jq -r .version /opt/mieruka/app/node_modules/puppeteer-core/package.json)
+APP_LOCK_SHA256=$(sha256sum /opt/mieruka/app/package-lock.json | cut -d' ' -f1)
 AX_FORMAT=$(grep -oE "FORMAT_VERSION = '[a-z0-9]+'" /opt/mieruka/app/harness/adapters/axtree.js | grep -oE "'[a-z0-9]+'" | tr -d "'")
 jq -n --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg commit "${GIT_COMMIT}" --arg node "$(node -v)" --arg ubuntu "$(. /etc/os-release; echo "$VERSION")" \
   --arg glazyr "${GLAZYR_VERSION}" --arg gsha "${GOT_SHA}" --arg gbundle "${GLAZYR_BUNDLE_VERSION}" --arg gbsha "${GLAZYR_BUNDLE_SHA256}" \
   --arg pwmcp "${PW_OFFLINE_VERSION}" --arg pwcore "${PW_CORE}" --arg chromium "${CHROMIUM_DIR}" --arg cpath "${CHROMIUM_PATH}" --arg ax "${AX_FORMAT}" \
-  --arg bu "${BU_VERSION}" --arg bupy "${BU_PYTHON}" --arg bufreeze "${BU_FREEZE_SHA256}" \
+  --arg pptr "${PUPPETEER_VERSION}" --arg applock "${APP_LOCK_SHA256}" --arg bu "${BU_VERSION}" --arg bupy "${BU_PYTHON}" --arg bufreeze "${BU_FREEZE_SHA256}" \
   '{builtAt:$built, gitCommit:$commit, chromiumPath:$cpath,
     versions:{ node:$node, ubuntu:$ubuntu,
       glazyr:{ package:"@glazyr/mcp", version:$glazyr, browserBundle:$gbundle, browserBundleSha256:$gbsha, headlessShellSha256:$gsha },
       playwrightMcp:{ package:"@playwright/mcp", version:$pwmcp, playwright:$pwcore, browser:$chromium },
-      rawCdp:{ driver:"puppeteer-core (harness)", browser:$chromium },
+      rawCdp:{ driver:"puppeteer-core (harness)", package:"puppeteer-core", version:$pptr, lockSha256:$applock, adapter:"harness/hosted/cdp-session.js", browser:$chromium },
       axtree:{ adapter:"harness/adapters/axtree.js", perceptionFormat:("axtree/"+$ax), browser:$chromium },
       browserUse:{ package:"browser-use", version:$bu, python:$bupy, freezeSha256:$bufreeze, adapter:"harness/hosted/browser_use_adapter.py", browser:$chromium } } }' > /opt/mieruka/manifest.json
 cat /opt/mieruka/manifest.json
