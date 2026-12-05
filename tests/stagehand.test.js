@@ -141,7 +141,8 @@ describe('listing, intake and the receipt', () => {
     if (INTAKE_UNLISTED.includes('stagehand')) {
       const r = await post(h, body());
       expect(r.statusCode).toBe(400);
-      expect(JSON.parse(r.body).error).toBe(unlistedProblem('stagehand'));
+      expect(JSON.parse(r.body).error).toBe('stagehand is not available yet (its runner image has not passed acceptance)');
+      expect(unlistedProblem('stagehand')).toBe(JSON.parse(r.body).error);
       expect(queue).toHaveLength(0);
     }
     expect((await post(h, body(), { 'x-mieruka-operator': 'op' })).statusCode).toBe(202);

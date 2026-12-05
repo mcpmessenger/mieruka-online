@@ -28,7 +28,7 @@ export const UNLISTED_PROBLEM = 'browser-use is not available yet (its runner im
 /** Stacks not yet offered to visitors (their runner image has not passed acceptance): an operator launch is accepted.
  *  Keep equal to app/public/data.js UNLISTED_STACKS. */
 export const UNLISTED_STACKS = ['stagehand'];
-export const unlistedProblem = s => ` is not available yet (its runner image has not passed acceptance)`;
+export const unlistedProblem = s => `${s} is not available yet (its runner image has not passed acceptance)`;
 /** Stacks that run on some providers only (the Stagehand stack's client-side model hook is implemented for Gemini). */
 export const STACK_PROVIDERS = { stagehand: ['google'] };
 export const DISCLOSURE = 'Hosted runs load first-party resources only; cross-host subresources are blocked by egress policy.';
