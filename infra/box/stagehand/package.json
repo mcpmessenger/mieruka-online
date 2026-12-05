@@ -1,0 +1,9 @@
+{
+  "name": "mieruka-stagehand",
+  "private": true,
+  "description": "The Stagehand stack on the runner image: the pinned SDK, installed with npm ci from this lock file (every package and its integrity hash pinned)",
+  "type": "module",
+  "dependencies": {
+    "@browserbasehq/stagehand": "4.5.0"
+  }
+}

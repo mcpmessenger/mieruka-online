@@ -20,11 +20,17 @@ import { checkTarget, TargetRefused } from '../../harness/hosted/targets.js';
 import { keyShapeProblem, PROVIDERS, redact, resolveModel, publicModelList } from '../../harness/hosted/providers.js';
 import { invalidStackReceipt } from '../../harness/intake.js';
 
-export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'cdp', 'browser-use'];
+export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'cdp', 'browser-use', 'stagehand'];
 /** Browser Use is unlisted until the runner image that can run it passes acceptance: a visitor's request for it is
  *  refused; an operator launch (acceptance runs) is accepted. Keep equal to app/public/data.js BROWSER_USE_LISTED. */
 export const BROWSER_USE_LISTED = true;
 export const UNLISTED_PROBLEM = 'browser-use is not available yet (its runner image has not passed acceptance)';
+/** Stacks not yet offered to visitors (their runner image has not passed acceptance): an operator launch is accepted.
+ *  Keep equal to app/public/data.js UNLISTED_STACKS. */
+export const UNLISTED_STACKS = ['stagehand'];
+export const unlistedProblem = s => ` is not available yet (its runner image has not passed acceptance)`;
+/** Stacks that run on some providers only (the Stagehand stack's client-side model hook is implemented for Gemini). */
+export const STACK_PROVIDERS = { stagehand: ['google'] };
 export const DISCLOSURE = 'Hosted runs load first-party resources only; cross-host subresources are blocked by egress policy.';
 const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 export const IN_FLIGHT = ['queued', 'running', 'verifying'];
@@ -56,6 +62,8 @@ export function validateJobBody(b) {
   const stacks = Array.isArray(b.stacks) ? [...new Set(b.stacks)] : [];
   if (!stacks.length || stacks.some(s => !TASK_STACKS.includes(s))) return { problem: `stacks must be one or more of ${TASK_STACKS.join(', ')}` };
   if (!PROVIDERS.includes(b.provider)) return { problem: `provider must be one of ${PROVIDERS.join(', ')}` };
+  const narrow = stacks.find(s => STACK_PROVIDERS[s] && !STACK_PROVIDERS[s].includes(b.provider));
+  if (narrow) return { problem: `the ${narrow} stack runs on ${STACK_PROVIDERS[narrow].join(', ')} models only in this build` };
   const keyProblem = keyShapeProblem(b.provider, b.apiKey);
   if (keyProblem) return { problem: keyProblem };
   if (typeof b.url !== 'string' || b.url.length > 2000) return { problem: 'url (the start URL) is required' };
@@ -93,6 +101,8 @@ export function createIntake(deps) {
     const h = Object.fromEntries(Object.entries(event.headers ?? {}).map(([k, val]) => [k.toLowerCase(), val]));
     const operator = env.OPERATOR_TOKEN_SHA256 && h['x-mieruka-operator'] && safeEqual(sha256(h['x-mieruka-operator']), env.OPERATOR_TOKEN_SHA256);
     if (!BROWSER_USE_LISTED && !operator && job.stacks.includes('browser-use')) { log({ route: 'POST /jobs', outcome: 'unlisted-stack' }); return json(400, { error: UNLISTED_PROBLEM }); }
+    const unlisted = operator ? null : job.stacks.find(s => UNLISTED_STACKS.includes(s));
+    if (unlisted) { log({ route: 'POST /jobs', outcome: 'unlisted-stack' }); return json(400, { error: unlistedProblem(unlisted) }); }
     // the chosen model, or the provider default when none is chosen; a model the provider does not offer is
     // refused here, before anything is queued (the runner never substitutes one model for another)
     const chosen = resolveModel(job.provider, body.model);

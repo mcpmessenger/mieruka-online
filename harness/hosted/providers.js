@@ -84,7 +84,8 @@ export async function callModel({ provider, model, apiKey, system, messages, too
   throw new Error(`unknown provider ${provider}`);
 }
 
-async function post(fetchImpl, url, headers, body, apiKey) {
+/** One model API POST: 120 s timeout; a non-2xx answer throws with the provider's message, key redacted. */
+export async function post(fetchImpl, url, headers, body, apiKey) {
   let r;
   try { r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) }); }
   catch (e) { throw new Error(redact(`model API unreachable: ${e.message}`, apiKey)); }

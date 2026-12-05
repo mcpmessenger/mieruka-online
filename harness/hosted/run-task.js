@@ -18,7 +18,7 @@ import { verifyEndState } from './verify-task.js';
 import { redact } from './providers.js';
 import { VERIFY_METHOD, VERIFY_METHOD_ID, readGlazyrPageState, readPlaywrightPageState, readPuppeteerPageState } from './page-state.js';
 
-export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'cdp', 'browser-use'];
+export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'cdp', 'browser-use', 'stagehand'];
 // MCP connect, including the server's initialize answer (Playwright MCP's first start on a fresh box is slow)
 export const CONNECT_TIMEOUT_MS = 180_000;
 
@@ -49,7 +49,7 @@ export async function runTask(job, apiKey, opts = {}) {
   const served = createCounter({ cap: job.caps.tokens * 2 });   // hard backstop; the agent stops at caps.tokens first
   const verification = createCounter({ cap: null });
   const sw = switchableCounter(served);
-  let agent = null, pageState = null, pageStateError = null, setupError = null, browserUse = null;
+  let agent = null, pageState = null, pageStateError = null, setupError = null, browserUse = null, stagehand = null;
 
   // readPageState: the verifier's read of the final page from the browser itself (page-state/v2), not the run's tokens
   const drive = async (session, readPageState) => {
@@ -68,6 +68,10 @@ export async function runTask(job, apiKey, opts = {}) {
       const r = await (opts.runBrowserUse ?? runBrowserUse)({ job, apiKey, served });
       agent = r.agent; pageState = r.pageState; pageStateError = r.pageStateError; browserUse = r.facts;
       try { onPhase?.('verifying'); } catch { /* status reporting never affects the run */ }
+    } else if (job.stack === 'stagehand') {
+      // Stagehand: its snapshot is the agent's page representation; act() picks elements with its own model calls
+      const { runStagehandSession } = await import('./stagehand.js');
+      stagehand = await (opts.runStagehandSession ?? runStagehandSession)({ job, apiKey, counter: sw, run: (session, { readPageState }) => drive(session, readPageState) });
     } else if (job.stack === 'cdp') {
       // raw CDP: the full DOM on every read (harness/adapters/cdp.js's representation), no MCP layer
       const { runCdpSession } = await import('./cdp-session.js');
@@ -85,6 +89,8 @@ export async function runTask(job, apiKey, opts = {}) {
 
   const verdict = pageState ? verifyEndState({ pageState, expected: job.expected })
     : { verdict: 'FAIL', reason: setupError ? `the run did not complete: ${setupError}` : `the final page state could not be read from the browser${pageStateError ? `: ${pageStateError}` : ''}`, evidence: { finalUrl: null, checks: [] } };
+  // model tokens: the agent's calls plus Stagehand's act() calls
+  if (stagehand && agent) agent.modelUsage = { input: (agent.modelUsage?.input ?? 0) + stagehand.actModelUsage.input, output: (agent.modelUsage?.output ?? 0) + stagehand.actModelUsage.output };
   const stoppedBy = agent?.stoppedBy ?? null;
   const { tokensIn, tokensOut, tokensTotal } = served.getTotals();
   const result = {
@@ -100,6 +106,7 @@ export async function runTask(job, apiKey, opts = {}) {
     verifier: { ...verdict, methodId: VERIFY_METHOD_ID, method: VERIFY_METHOD, verificationReadTokens: verification.getTotals().tokensTotal, ...(pageStateError ? { pageStateError } : {}) },
     stoppedBy,
     ...(browserUse ? { browserUse } : {}),
+    ...(stagehand ? { stagehand } : {}),
   };
   return JSON.parse(redact(JSON.stringify(out), apiKey));
 }

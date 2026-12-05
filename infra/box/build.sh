@@ -133,6 +133,22 @@ BU_IMPORT=$(timeout 120 unshare -n setpriv --reuid=runner --regid=runner --init-
 echo "browser-use offline import as runner: ${BU_IMPORT}"
 if [ "${BU_IMPORT}" != "${BU_VERSION} 2" ]; then echo "MIERUKA-BUILD-FAILED browser-use offline import: ${BU_IMPORT}"; sync; systemctl poweroff; exit 1; fi
 
+step "stagehand"
+# The Stagehand stack: @browserbasehq/stagehand in its own directory, installed with npm ci from the committed lock
+# file (infra/box/stagehand/package-lock.json: every package and its integrity hash pinned). The lock's SHA-256 is
+# the installed-set checksum recorded in the manifest.
+install -d /opt/mieruka/stagehand
+cp /opt/mieruka/app/infra/box/stagehand/package.json /opt/mieruka/app/infra/box/stagehand/package-lock.json /opt/mieruka/stagehand/
+(cd /opt/mieruka/stagehand && timeout 900 npm ci --omit=dev --ignore-scripts --no-audit --no-fund)
+SH_VERSION=$(jq -r .version /opt/mieruka/stagehand/node_modules/@browserbasehq/stagehand/package.json)
+SH_LOCK_SHA256=$(sha256sum /opt/mieruka/stagehand/package-lock.json | cut -d' ' -f1)
+chmod -R a+rX /opt/mieruka/stagehand
+# check: as the runner user with no network at all, the SDK imports
+SH_IMPORT=$(timeout 120 unshare -n setpriv --reuid=runner --regid=runner --init-groups env -i HOME=/home/runner PATH=/usr/local/bin:/usr/bin:/bin \
+  node --input-type=module -e "const m = await import('/opt/mieruka/stagehand/node_modules/@browserbasehq/stagehand/dist/index.mjs'); console.log(typeof m.Stagehand.create, typeof m.localBrowser.launch)")
+echo "stagehand ${SH_VERSION} offline import as runner: ${SH_IMPORT}"
+if [ "${SH_IMPORT}" != "function function" ]; then echo "MIERUKA-BUILD-FAILED stagehand offline import: ${SH_IMPORT}"; sync; systemctl poweroff; exit 1; fi
+
 step "s3 address ranges for the egress rules"
 fetch https://ip-ranges.amazonaws.com/ip-ranges.json | jq '[.prefixes[] | select(.service=="S3" and .region=="us-east-1") | .ip_prefix]' > /opt/mieruka/s3-ranges.json
 test "$(jq length /opt/mieruka/s3-ranges.json)" -gt 0
@@ -144,13 +160,14 @@ AX_FORMAT=$(grep -oE "FORMAT_VERSION = '[a-z0-9]+'" /opt/mieruka/app/harness/ada
 jq -n --arg built "$(date -u +%Y-%m-%dT%H:%M:%SZ)" --arg commit "${GIT_COMMIT}" --arg node "$(node -v)" --arg ubuntu "$(. /etc/os-release; echo "$VERSION")" \
   --arg glazyr "${GLAZYR_VERSION}" --arg gsha "${GOT_SHA}" --arg gbundle "${GLAZYR_BUNDLE_VERSION}" --arg gbsha "${GLAZYR_BUNDLE_SHA256}" \
   --arg pwmcp "${PW_OFFLINE_VERSION}" --arg pwcore "${PW_CORE}" --arg chromium "${CHROMIUM_DIR}" --arg cpath "${CHROMIUM_PATH}" --arg ax "${AX_FORMAT}" \
-  --arg pptr "${PUPPETEER_VERSION}" --arg applock "${APP_LOCK_SHA256}" --arg bu "${BU_VERSION}" --arg bupy "${BU_PYTHON}" --arg bufreeze "${BU_FREEZE_SHA256}" \
+  --arg sh "${SH_VERSION}" --arg shlock "${SH_LOCK_SHA256}" --arg pptr "${PUPPETEER_VERSION}" --arg applock "${APP_LOCK_SHA256}" --arg bu "${BU_VERSION}" --arg bupy "${BU_PYTHON}" --arg bufreeze "${BU_FREEZE_SHA256}" \
   '{builtAt:$built, gitCommit:$commit, chromiumPath:$cpath,
     versions:{ node:$node, ubuntu:$ubuntu,
       glazyr:{ package:"@glazyr/mcp", version:$glazyr, browserBundle:$gbundle, browserBundleSha256:$gbsha, headlessShellSha256:$gsha },
       playwrightMcp:{ package:"@playwright/mcp", version:$pwmcp, playwright:$pwcore, browser:$chromium },
       rawCdp:{ driver:"puppeteer-core (harness)", package:"puppeteer-core", version:$pptr, lockSha256:$applock, adapter:"harness/hosted/cdp-session.js", browser:$chromium },
       axtree:{ adapter:"harness/adapters/axtree.js", perceptionFormat:("axtree/"+$ax), browser:$chromium },
+      stagehand:{ package:"@browserbasehq/stagehand", version:$sh, lockSha256:$shlock, adapter:"harness/hosted/stagehand.js", browser:$chromium },
       browserUse:{ package:"browser-use", version:$bu, python:$bupy, freezeSha256:$bufreeze, adapter:"harness/hosted/browser_use_adapter.py", browser:$chromium } } }' > /opt/mieruka/manifest.json
 cat /opt/mieruka/manifest.json
 

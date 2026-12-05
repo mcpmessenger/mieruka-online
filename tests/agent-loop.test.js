@@ -188,7 +188,7 @@ describe('start-up fixes from acceptance run 2', () => {
     expect(main.indexOf('prewarm();')).toBeGreaterThan(0);
     expect(main.indexOf('prewarm();')).toBeLessThan(main.indexOf('ReceiveMessageCommand'));
     // every stack's start-up files first, the Python stack last; one overall budget, enforced on the whole reader group
-    expect(src).toMatch(/PREWARM_DIRS = \['\/opt\/mieruka\/ms-playwright', '\/var\/lib\/mieruka\/glazyr-home', '\/home\/runner\/\.npm\/_npx', '\/opt\/mieruka\/glazyr', '\/opt\/mieruka\/app', '\/opt\/mieruka\/box', '\/opt\/mieruka\/bu'\]/);
+    expect(src).toMatch(/PREWARM_DIRS = \['\/opt\/mieruka\/ms-playwright', '\/var\/lib\/mieruka\/glazyr-home', '\/home\/runner\/\.npm\/_npx', '\/opt\/mieruka\/glazyr', '\/opt\/mieruka\/app', '\/opt\/mieruka\/box', '\/opt\/mieruka\/stagehand', '\/opt\/mieruka\/bu'\]/);
     expect(src).toMatch(/PREWARM_TIMEOUT_MS = 600_000/);
     expect(src).toMatch(/execFileSync\('timeout', \['-k', '5', `\$\{Math\.ceil\(left \/ 1000\)\}s`, 'sh'/);
     // the hard stop still covers the longest job: the read budget + the edition cap + 3 minutes for boot and the queue wait

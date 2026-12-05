@@ -264,7 +264,7 @@ async function jobTask(job, cfg) {
   const stoppedBy = r.killedBy ?? doc.stoppedBy ?? null;
   return {
     status: stoppedBy ? 'stopped' : doc.agent?.error ? 'failed' : 'done', stoppedBy, runId: job.jobId, receipt, results: [doc.result],
-    task: doc.task, agent: doc.agent, verifier: doc.verifier, ...(doc.browserUse ? { browserUse: doc.browserUse } : {}), egress, stderrTail,
+    task: doc.task, agent: doc.agent, verifier: doc.verifier, ...(doc.browserUse ? { browserUse: doc.browserUse } : {}), ...(doc.stagehand ? { stagehand: doc.stagehand } : {}), egress, stderrTail,
     costNote: config.modelRate?.[job.model] === undefined ? `estimatedCostUSD uses harness/config.json rates; none is configured for ${job.model}, so it reads 0` : null,
   };
 }
@@ -277,7 +277,7 @@ async function jobTask(job, cfg) {
 // In order: what every stack's start-up reads first, the Python stack last. Each directory is read with 8
 // parallel readers (a restored volume hydrates faster in parallel), within one overall budget; a directory the
 // budget does not reach is logged, never an error.
-export const PREWARM_DIRS = ['/opt/mieruka/ms-playwright', '/var/lib/mieruka/glazyr-home', '/home/runner/.npm/_npx', '/opt/mieruka/glazyr', '/opt/mieruka/app', '/opt/mieruka/box', '/opt/mieruka/bu'];
+export const PREWARM_DIRS = ['/opt/mieruka/ms-playwright', '/var/lib/mieruka/glazyr-home', '/home/runner/.npm/_npx', '/opt/mieruka/glazyr', '/opt/mieruka/app', '/opt/mieruka/box', '/opt/mieruka/stagehand', '/opt/mieruka/bu'];
 export const PREWARM_TIMEOUT_MS = 600_000;
 export const PREWARM_READERS = 8;
 function prewarm() {

@@ -4,7 +4,7 @@
  * every number from the record.
  */
 import { layout, esc, fmt } from './render.js';
-import { stackLabel, BROWSER_USE_LISTED } from './data.js';
+import { stackLabel, BROWSER_USE_LISTED, UNLISTED_STACKS } from './data.js';
 
 const HOSTED_NOTE = 'Hosted runs load first-party resources only; cross-host subresources are blocked by egress policy.';
 export const SCRIPTED_NOTE = 'Scripted scenarios make no model calls: each stack is driven by the harness\'s fixed script. The model named in a run record is the harness configuration default, not a model that ran.';
@@ -18,6 +18,7 @@ function versionsTable(v) {
     ['Playwright MCP', v.playwrightMcp && `${v.playwrightMcp.package}@${String(v.playwrightMcp.version).replace(/^Version\s+/, '')} (Playwright ${v.playwrightMcp.playwright}, ${v.playwrightMcp.browser})`],
     ['raw CDP', v.rawCdp && `${v.rawCdp.driver}${v.rawCdp.version ? ` ${v.rawCdp.version}` : ''}, ${v.rawCdp.browser}${v.rawCdp.lockSha256 ? `; installed set (package-lock.json) sha256 ${String(v.rawCdp.lockSha256).slice(0, 12)}` : ''}`],
     ['AX Tree (raw CDP)', v.axtree && `${v.axtree.perceptionFormat}, ${v.axtree.browser}`],
+    ['Stagehand', v.stagehand && `${v.stagehand.package}@${v.stagehand.version} (${v.stagehand.browser}; installed set (package-lock.json) sha256 ${String(v.stagehand.lockSha256 ?? '').slice(0, 12)})`],
     ['Browser Use', v.browserUse && `${v.browserUse.package}==${v.browserUse.version} (Python ${v.browserUse.python}, ${v.browserUse.browser}; installed set sha256 ${String(v.browserUse.freezeSha256 ?? '').slice(0, 12)})`],
     ['Node / OS', `${v.node ?? ''} / Ubuntu ${v.ubuntu ?? ''}`],
   ].filter(r => r[1]);
@@ -41,6 +42,15 @@ export function verifierMethod(v) {
 /** Shown on every Browser Use receipt and wherever its served figure is compared (harness/hosted/browser-use.js SERVED_DISCLOSURE). */
 export const BROWSER_USE_DISCLOSURE = 'Browser Use\u2019s model writes code and reads what the code prints \u2014 its served tokens are printed output, not a page representation.';
 export const isBrowserUse = rec => (rec?.receipt?.stacks?.[0]?.stack ?? rec?.stack) === 'browser-use';
+/** Shown on every Stagehand receipt and wherever its served figure is compared (harness/hosted/stagehand.js ACT_NOTE). */
+export const STAGEHAND_ACT_NOTE = 'Stagehand\u2019s act() makes its own model call over its own page snapshot for each click, type and submit; those prompts are counted as served tokens and their usage as model tokens.';
+export const isStagehand = rec => (rec?.receipt?.stacks?.[0]?.stack ?? rec?.stack) === 'stagehand';
+function stagehandNote(rec) {
+  const f = rec.stagehand ?? {};
+  const calls = f.actModelUsage ? ` act() model calls: ${fmt(f.actModelCalls)} (${fmt(f.actModelUsage.input)} in / ${fmt(f.actModelUsage.output)} out, included in the model tokens).` : '';
+  const shots = f.images?.count ? ` Images in act() prompts: ${fmt(f.images.count)} (${fmt(f.images.bytes)} bytes), recorded as a count and size, not as tokens.` : '';
+  return `<p class="note stagehand-note"><strong>${esc(STAGEHAND_ACT_NOTE)}</strong>${esc(calls)}${esc(shots)}</p>`;
+}
 
 function browserUseNote(rec) {
   const f = rec.browserUse ?? {};
@@ -142,7 +152,7 @@ export function renderHostedReceipt(rec, id) {
       <td><strong>${esc(stackLabel(s.stack))}</strong></td><td class="num">${s.status === 'INVALID' ? 'not scored' : fmt(s.tokensTotal)}</td><td class="num">${fmt(s.latencyMs)} ms</td>
       <td>${isLimitStopped(rec) ? '<span class="muted">LIMIT-STOPPED</span>' : s.status === 'INVALID' ? '<span class="fail">INVALID</span>' : s.success ? '<span class="pass">PASS</span>' : '<span class="fail">FAIL</span>'}</td></tr>
       ${s.invalidReason ? `<tr><td colspan="4"><span class="cell-sub">Not scored: ${esc(s.invalidReason)}</span></td></tr>` : ''}</tbody></table></div>` : ''}
-    ${isBrowserUse(rec) ? browserUseNote(rec) : ''}
+    ${isBrowserUse(rec) ? browserUseNote(rec) : ''}${isStagehand(rec) ? stagehandNote(rec) : ''}
     ${task}
     ${v ? `<h2>Verifier</h2><p>${verdict} — ${esc(v.reason)}</p>${verifierMethod(v)}${evidence}${v.evidence?.pageExcerpt ? `<p class="note">Final page text (start, from the browser): <span class="cell-sub">${esc(v.evidence.pageExcerpt)}</span></p>` : ''}` : ''}
     ${agent}
@@ -296,7 +306,7 @@ export function resultSummary(rec, id) {
     failed,
     failureHtml: failed || limited ? failureSummary(rec) : '',
     receiptUrl: `/receipts/${id}`,
-    servedNote: isBrowserUse(rec) ? BROWSER_USE_DISCLOSURE : null,
+    servedNote: isBrowserUse(rec) ? BROWSER_USE_DISCLOSURE : isStagehand(rec) ? STAGEHAND_ACT_NOTE : null,
   };
 }
 
@@ -362,6 +372,7 @@ export function renderRunPage() {
         <label><input type="checkbox" name="stack" value="playwright" checked> Playwright MCP</label>
         <label><input type="checkbox" name="stack" value="axtree"> AX Tree (raw CDP)</label>
         <label><input type="checkbox" name="stack" value="cdp"> raw CDP</label>
+        ${UNLISTED_STACKS.includes('stagehand') ? '' : '<label><input type="checkbox" name="stack" value="stagehand"> Stagehand</label>'}
         ${BROWSER_USE_LISTED ? '<label><input type="checkbox" name="stack" value="browser-use"> Browser Use</label>' : ''}</div>
       <div class="field"><label for="provider">Model provider</label><select id="provider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="google">Google (Gemini)</option></select></div>
       <div class="field"><label for="model">Model</label><select id="model" aria-describedby="model-note"><option value="">Provider default</option></select><span id="model-note" class="cell-sub">The list comes from the server: only models the runner can run are offered. Leave it on the default to run the provider's default model.</span></div>
