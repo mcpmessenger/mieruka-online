@@ -16,6 +16,8 @@ import path from 'path';
 import crypto from 'crypto';
 
 /** Display names. A stack id with no entry here is shown by its id. */
+/** Browser Use is not offered on /run until its runner image passes acceptance (infra/api/intake.mjs BROWSER_USE_LISTED). */
+export const BROWSER_USE_LISTED = false;
 export const STACK_LABELS = { glazyr: 'Glazyr MCP', playwright: 'Playwright MCP', cdp: 'raw CDP', axtree: 'AX Tree (raw CDP)', 'browser-use': 'Browser Use' };
 export const CORE_STACKS = ['glazyr', 'playwright', 'cdp'];
 export const SCENARIO_ORDER = ['s1', 's2', 's3', 's4'];

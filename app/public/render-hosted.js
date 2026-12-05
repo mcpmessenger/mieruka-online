@@ -4,7 +4,7 @@
  * every number from the record.
  */
 import { layout, esc, fmt } from './render.js';
-import { stackLabel } from './data.js';
+import { stackLabel, BROWSER_USE_LISTED } from './data.js';
 
 const HOSTED_NOTE = 'Hosted runs load first-party resources only; cross-host subresources are blocked by egress policy.';
 export const SCRIPTED_NOTE = 'Scripted scenarios make no model calls: each stack is driven by the harness\'s fixed script. The model named in a run record is the harness configuration default, not a model that ran.';
@@ -361,7 +361,7 @@ export function renderRunPage() {
         <label><input type="checkbox" name="stack" value="glazyr" checked> Glazyr MCP</label>
         <label><input type="checkbox" name="stack" value="playwright" checked> Playwright MCP</label>
         <label><input type="checkbox" name="stack" value="axtree"> AX Tree (raw CDP)</label>
-        <label><input type="checkbox" name="stack" value="browser-use"> Browser Use</label></div>
+        ${BROWSER_USE_LISTED ? '<label><input type="checkbox" name="stack" value="browser-use"> Browser Use</label>' : ''}</div>
       <div class="field"><label for="provider">Model provider</label><select id="provider"><option value="anthropic">Anthropic</option><option value="openai">OpenAI</option><option value="google">Google (Gemini)</option></select></div>
       <div class="field"><label for="model">Model</label><select id="model" aria-describedby="model-note"><option value="">Provider default</option></select><span id="model-note" class="cell-sub">The list comes from the server: only models the runner can run are offered. Leave it on the default to run the provider's default model.</span></div>
       <div class="field"><label for="key">API key</label><input id="key" type="password" required autocomplete="off" aria-describedby="key-note"><span id="key-note" class="cell-sub">Your Anthropic, OpenAI, or Google API key, for the provider chosen above. Used in memory for this run only — never saved. See the <a href="/privacy">privacy policy</a>.</span></div>

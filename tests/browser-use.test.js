@@ -12,8 +12,9 @@ import { createCounter, countTokens, freeEncoder } from '../harness/counter.js';
 import { recordBrowserUse, runAdapter, SERVED_DISCLOSURE, STACK_ID } from '../harness/hosted/browser-use.js';
 import { runTask, TASK_STACKS } from '../harness/hosted/run-task.js';
 import { renderHostedReceipt, renderRunPage, resultSummary, BROWSER_USE_DISCLOSURE } from '../app/public/render-hosted.js';
-import { stackLabel } from '../app/public/data.js';
-import { createIntake, TASK_STACKS as INTAKE_STACKS } from '../infra/api/intake.mjs';
+import { stackLabel, BROWSER_USE_LISTED } from '../app/public/data.js';
+import crypto from 'crypto';
+import { createIntake, TASK_STACKS as INTAKE_STACKS, BROWSER_USE_LISTED as INTAKE_LISTED, UNLISTED_PROBLEM } from '../infra/api/intake.mjs';
 
 afterAll(() => freeEncoder());
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
@@ -150,17 +151,32 @@ describe('the key and the environment', () => {
 });
 
 describe('listing, receipt shape and the disclosure', () => {
-  test('Browser Use is a stack on /run, at intake and in the task runner, labelled "Browser Use"', () => {
+  test('Browser Use is a stack at intake and in the task runner, labelled "Browser Use"; unlisted on /run until its image passes acceptance', () => {
     expect(TASK_STACKS).toContain(STACK_ID);
     expect(INTAKE_STACKS).toContain(STACK_ID);
     expect(stackLabel('browser-use')).toBe('Browser Use');
-    expect(renderRunPage()).toContain('<label><input type="checkbox" name="stack" value="browser-use"> Browser Use</label>');
+    expect(BROWSER_USE_LISTED).toBe(INTAKE_LISTED);   // the page and the intake agree
+    const box = '<label><input type="checkbox" name="stack" value="browser-use"> Browser Use</label>';
+    if (BROWSER_USE_LISTED) expect(renderRunPage()).toContain(box); else expect(renderRunPage()).not.toContain('value="browser-use"');
   });
-  test('only Browser Use checked queues exactly one Browser Use run', async () => {
+  test('while unlisted, a visitor request for Browser Use is refused and nothing is queued', async () => {
+    if (INTAKE_LISTED) return;
     const queue = [];
-    const h = createIntake({ env: { IP_SALT: 's' }, put: async () => {}, get: async () => null, list: async () => [], send: async b => { queue.push(JSON.parse(b)); }, encrypt: async () => 'E',
+    const h = createIntake({ env: { IP_SALT: 's', OPERATOR_TOKEN_SHA256: crypto.createHash('sha256').update('op').digest('hex') }, put: async () => {}, get: async () => null, list: async () => [], send: async b => { queue.push(b); }, encrypt: async () => 'E',
       bumpQuota: async () => true, getQuota: async () => 0, dispatch: async () => {}, lookup: async () => [{ address: '93.184.215.14', family: 4 }], log: () => {} });
-    const r = await h({ requestContext: { http: { method: 'POST', sourceIp: '198.51.100.20' } }, rawPath: '/jobs', headers: {},
+    const body = JSON.stringify({ url: 'https://books.toscrape.com/', goal: 'g', expected: { text: 't' }, stacks: ['glazyr', 'browser-use'], provider: 'google', apiKey: KEY });
+    for (const headers of [{}, { 'x-mieruka-operator': 'wrong' }]) {
+      const r = await h({ requestContext: { http: { method: 'POST', sourceIp: '198.51.100.20' } }, rawPath: '/jobs', headers, body });
+      expect(r.statusCode).toBe(400);
+      expect(JSON.parse(r.body).error).toBe(UNLISTED_PROBLEM);
+    }
+    expect(queue).toHaveLength(0);
+  });
+  test('only Browser Use checked queues exactly one Browser Use run (an operator launch while unlisted)', async () => {
+    const queue = [];
+    const h = createIntake({ env: { IP_SALT: 's', OPERATOR_TOKEN_SHA256: crypto.createHash('sha256').update('op').digest('hex') }, put: async () => {}, get: async () => null, list: async () => [], send: async b => { queue.push(JSON.parse(b)); }, encrypt: async () => 'E',
+      bumpQuota: async () => true, getQuota: async () => 0, dispatch: async () => {}, lookup: async () => [{ address: '93.184.215.14', family: 4 }], log: () => {} });
+    const r = await h({ requestContext: { http: { method: 'POST', sourceIp: '198.51.100.20' } }, rawPath: '/jobs', headers: { 'x-mieruka-operator': 'op' },
       body: JSON.stringify({ url: 'https://books.toscrape.com/', goal: 'g', expected: { text: 't' }, stacks: ['browser-use'], provider: 'google', apiKey: KEY, model: 'gemini-3.5-flash' }) });
     expect(r.statusCode).toBe(202);
     expect(queue).toHaveLength(1);

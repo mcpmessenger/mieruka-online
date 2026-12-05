@@ -21,6 +21,10 @@ import { keyShapeProblem, PROVIDERS, redact, resolveModel, publicModelList } fro
 import { invalidStackReceipt } from '../../harness/intake.js';
 
 export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'browser-use'];
+/** Browser Use is unlisted until the runner image that can run it passes acceptance: a visitor's request for it is
+ *  refused; an operator launch (acceptance runs) is accepted. Keep equal to app/public/data.js BROWSER_USE_LISTED. */
+export const BROWSER_USE_LISTED = false;
+export const UNLISTED_PROBLEM = 'browser-use is not available yet (its runner image has not passed acceptance)';
 export const DISCLOSURE = 'Hosted runs load first-party resources only; cross-host subresources are blocked by egress policy.';
 const ID_RE = /^[A-Za-z0-9-]{8,64}$/;
 export const IN_FLIGHT = ['queued', 'running', 'verifying'];
@@ -88,6 +92,7 @@ export function createIntake(deps) {
 
     const h = Object.fromEntries(Object.entries(event.headers ?? {}).map(([k, val]) => [k.toLowerCase(), val]));
     const operator = env.OPERATOR_TOKEN_SHA256 && h['x-mieruka-operator'] && safeEqual(sha256(h['x-mieruka-operator']), env.OPERATOR_TOKEN_SHA256);
+    if (!BROWSER_USE_LISTED && !operator && job.stacks.includes('browser-use')) { log({ route: 'POST /jobs', outcome: 'unlisted-stack' }); return json(400, { error: UNLISTED_PROBLEM }); }
     // the chosen model, or the provider default when none is chosen; a model the provider does not offer is
     // refused here, before anything is queued (the runner never substitutes one model for another)
     const chosen = resolveModel(job.provider, body.model);
