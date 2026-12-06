@@ -1,0 +1,60 @@
+{
+  "imageId": "ami-072cb7701ee488d12",
+  "name": "mieruka-runner-20261206-dd2614b-mxcccnuw",
+  "region": "us-east-1",
+  "gitCommit": "dd2614b16fe4fe6f07be1235d1cc9b15dd525ed0",
+  "builder": "i-021389da448d83ba4",
+  "baseAmi": "ami-0f3cf53976cd62294",
+  "builtAt": "2026-12-06T21:12:21Z",
+  "manifest": {
+    "builtAt": "2026-12-06T21:12:21Z",
+    "gitCommit": "dd2614b16fe4fe6f07be1235d1cc9b15dd525ed0",
+    "chromiumPath": "/opt/mieruka/ms-playwright/chromium-1255/chrome-linux64/chrome",
+    "versions": {
+      "node": "v24.23.0",
+      "ubuntu": "24.04.5 LTS (Noble Numbat)",
+      "glazyr": {
+        "package": "@glazyr/mcp",
+        "version": "0.3.5",
+        "browserBundle": "0.3.0",
+        "browserBundleSha256": "61563ece395351be04435e1ab4e16fccdc0327c2dc30e293076b3b121f4575ee",
+        "headlessShellSha256": "71a074930239907205246f09d6df2e2cd2c378ea6ad56c50d7622042477c0fd8"
+      },
+      "playwrightMcp": {
+        "package": "@playwright/mcp",
+        "version": "0.0.86",
+        "playwright": "1.66.0-alpha-2026-11-18",
+        "browser": "chromium-1255"
+      },
+      "rawCdp": {
+        "driver": "puppeteer-core (harness)",
+        "package": "puppeteer-core",
+        "version": "25.19.0",
+        "lockSha256": "c73ef668f7c958d365cad0b2aca311533e3c286a90f6125325687f64e57256a7",
+        "adapter": "harness/hosted/cdp-session.js",
+        "browser": "chromium-1255"
+      },
+      "axtree": {
+        "adapter": "harness/adapters/axtree.js",
+        "perceptionFormat": "axtree/v4",
+        "browser": "chromium-1255"
+      },
+      "stagehand": {
+        "package": "@browserbasehq/stagehand",
+        "version": "4.5.0",
+        "lockSha256": "51edcc666f469e100f97d4cce93b97ac20975d1c648e7dce19be30c41696a26c",
+        "adapter": "harness/hosted/stagehand.js",
+        "browser": "chromium-1255"
+      },
+      "browserUse": {
+        "package": "browser-use",
+        "version": "1.0.9",
+        "python": "3.12.3",
+        "freezeSha256": "81992cbed43948608a74ef76f91097c5e037eb9ba9218ec2bec7f39a37314f8b",
+        "adapter": "harness/hosted/browser_use_adapter.py",
+        "browser": "chromium-1255"
+      }
+    }
+  },
+  "manifestSource": "build console"
+}
