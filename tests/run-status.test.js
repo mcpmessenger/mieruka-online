@@ -45,7 +45,7 @@ function fakeDom(html) {
     const el = mk(m[1], attrs);
     if (/\bchecked\b/.test(m[2])) el.checked = true;
     if (attrs.id) { byId[attrs.id] = el; el.id = attrs.id; }
-    if (attrs.name === 'stack') { el.parentNode = { textContent: { glazyr: 'Glazyr MCP', playwright: 'Playwright MCP', axtree: 'AX Tree (raw CDP)' }[attrs.value] }; (byId.__stacks ||= []).push(el); }
+    if (attrs.name === 'stack') { el.parentNode = { textContent: { glazyr: 'Glazyr MCP', playwright: 'Playwright MCP', axtree: 'AX Tree' }[attrs.value] }; (byId.__stacks ||= []).push(el); }
   }
   byId.provider.value = 'anthropic';
   const document = {
@@ -122,7 +122,7 @@ describe('1 + 4. /run remembers, links open in a new tab, the confirmation names
     byId.url.value = 'https://httpbin.org/forms/post'; byId.goal.value = 'g'; byId.etext.value = 't'; byId.key.value = KEY;
     a.fire(byId.task, 'submit');
     await flush(); await flush();
-    expect(allText(byId.queued)).toContain('You selected: AX Tree (raw CDP) \u2014 1 run queued');
+    expect(allText(byId.queued)).toContain('You selected: AX Tree \u2014 1 run queued');
     expect(allText(byId.queued)).not.toContain('Glazyr');
   });
 
@@ -450,7 +450,8 @@ describe('inline results on /run', () => {
     await tick(a); await tick(a);
     const b = a;
     const c = textOf(cards(b.dom.byId)[0]);
-    expect(c).toContain('AX Tree (raw CDP)');
+    expect(c).toContain('AX Tree');
+    expect(c).not.toContain('AX Tree (raw CDP)');
     expect(c).toContain('PASS');
     expect(c).toContain('Served tokens: 1,820');
     expect(c).toContain('Model tokens: 3,000 in / 120 out (claude-sonnet-5-5)');

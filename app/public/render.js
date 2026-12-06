@@ -5,7 +5,7 @@
  * Wording is that of a measuring instrument: it records and reports; it does not win or lose.
  * No figure is written in this file. Every number printed comes from the model.
  */
-import { stackLabel, stackOutcome, CORE_STACKS } from './data.js';
+import { stackLabel, stackOutcome, CORE_STACKS, STACK_LABELS } from './data.js';
 
 export const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
 export const fmt = n => (typeof n === 'number' && Number.isFinite(n) ? n.toLocaleString('en-US') : '—');
@@ -240,7 +240,7 @@ function expansionSection(data) {
   const stackBlocks = data.expansionStacks.map(s => `
     <div class="card">
       <div class="card-label">Expansion baseline</div>
-      <h3>${esc(s.name)}</h3>
+      <h3>${esc(STACK_LABELS[s.id] ?? s.name)}</h3>
       <p>${esc(EXPANSION_BLURB[s.id] ?? 'A baseline measured on its own, outside the headline totals.')}</p>
     </div>`).join('');
   const runRows = data.expansionRuns.map(r => {

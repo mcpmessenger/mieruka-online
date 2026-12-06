@@ -81,7 +81,8 @@ describe('dashboard', () => {
     expect(d).toMatch(/Runs marked invalid/);
     expect(d).toMatch(/Criterion 6 depends on kill timing/);
     expect(d).toContain('Expansion baselines');
-    expect(d).toContain('AX Tree (raw CDP)');
+    expect(d).toContain('AX Tree');
+    expect(d).not.toContain('AX Tree (raw CDP)');   // display label; the registry's stored name is unchanged
   });
   test('the expansion table lists every committed expansion run with its perception format', () => {
     const d = read(out, 'dashboard.html');

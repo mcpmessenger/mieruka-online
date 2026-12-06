@@ -18,7 +18,7 @@ import crypto from 'crypto';
 /** Display names. A stack id with no entry here is shown by its id. */
 /** Browser Use is not offered on /run until its runner image passes acceptance (infra/api/intake.mjs BROWSER_USE_LISTED). */
 export const BROWSER_USE_LISTED = true;
-export const STACK_LABELS = { glazyr: 'Glazyr MCP', playwright: 'Playwright MCP', cdp: 'raw CDP', axtree: 'AX Tree (raw CDP)', 'browser-use': 'Browser Use', stagehand: 'Stagehand' };
+export const STACK_LABELS = { glazyr: 'Glazyr MCP', playwright: 'Playwright MCP', cdp: 'raw CDP', axtree: 'AX Tree', 'browser-use': 'Browser Use', stagehand: 'Stagehand' };
 /** Stacks not yet offered on /run (their runner image has not passed acceptance; infra/api/intake.mjs UNLISTED_STACKS). */
 export const UNLISTED_STACKS = ['stagehand'];
 export const CORE_STACKS = ['glazyr', 'playwright', 'cdp'];
