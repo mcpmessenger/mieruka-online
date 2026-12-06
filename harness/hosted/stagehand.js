@@ -20,7 +20,7 @@
 import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { MODELS, post } from './providers.js';
+import { MODELS, post, withProviderRetry } from './providers.js';
 
 export const STACK_ID = 'stagehand';
 export const STAGEHAND_DIR = process.env.MIERUKA_STAGEHAND_DIR ?? '/opt/mieruka/stagehand';
@@ -99,7 +99,7 @@ export function stagehandResult(j, params) {
  * The client-side model hook for Stagehand: every act() model call, made here and recorded.
  * usage: { input, output, calls, images, imageBytes } accumulated; counter: the run's served counter.
  */
-export function clientModel({ provider, model, apiKey, counter, usage, caps, agentUsage = () => ({ input: 0, output: 0 }), fetchImpl = fetch }) {
+export function clientModel({ provider, model, apiKey, counter, usage, caps, agentUsage = () => ({ input: 0, output: 0 }), fetchImpl = fetch, deadline = Infinity, now = Date.now, sleep }) {
   if (!PROVIDERS_SUPPORTED.includes(provider)) throw new Error(`the Stagehand stack runs on ${PROVIDERS_SUPPORTED.join(', ')} models in this build (asked: ${provider})`);
   const spec = (MODELS[provider] ?? []).find(m => m.id === model) ?? null;
   return {
@@ -112,7 +112,14 @@ export function clientModel({ provider, model, apiKey, counter, usage, caps, age
       for (const m of params.messages ?? []) for (const b of blocks(m.content)) if (b.type === 'image') { usage.images++; usage.imageBytes += Math.floor(String(b.data ?? '').length * 3 / 4); }
       counter.recordCdp('', prompt, 'stagehand act: model call', startMs);   // what the stack served to a model
       const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent`;
-      const j = await post(fetchImpl, url, { 'x-goog-api-key': apiKey }, geminiRequest(params, spec), apiKey);
+      const body = geminiRequest(params, spec);
+      const call = usage.calls + 1;
+      // provider retry (amendment 2026-12-06): 429/503 only, same model, never past the run's wall clock
+      const j = await withProviderRetry(() => post(fetchImpl, url, { 'x-goog-api-key': apiKey }, body, apiKey), {
+        canRetry: delayMs => now() + delayMs < deadline,
+        record: x => (usage.retries ??= []).push({ actCall: call, ...x, at: new Date(now()).toISOString() }),
+        ...(sleep ? { sleep } : {}),
+      });
       const out = stagehandResult(j, params);
       usage.input += out.usage.inputTokens; usage.output += out.usage.outputTokens; usage.calls++;
       return out;
@@ -132,6 +139,9 @@ export function createStagehandSession({ sh, page, counter }) {
     try { r = await sh.act(instruction, options); }
     catch (e) {   // Stagehand may wrap the hook's error: a cap is recognised by its name or its message
       if (e?.name === 'TokenCapError' || e?.cause?.name === 'TokenCapError' || /token cap \(/.test(e?.message ?? '')) throw Object.assign(new Error(e.message), { name: 'TokenCapError' });
+      // a provider error in act()'s own model call (after its retries) ends the run as a provider error, not a click error
+      const pm = String(e?.message ?? '').match(/model API (?:error (?:429|500|502|503|504)\b|unreachable\b)[^\n]*/);
+      if (pm) throw Object.assign(new Error(pm[0]), { name: 'ProviderError' });
       fail(verb, 'stagehand.act', request, e.message, startMs);
     }
     const d = r?.data ?? {};
@@ -172,8 +182,8 @@ export async function readStagehandPageState(page) {
  */
 export async function runStagehandSession({ job, apiKey, counter, run, agentUsage, chromiumPath = process.env.CDP_CHROME_PATH, sdk = null, version = installedVersion() }) {
   const { localBrowser, Stagehand } = sdk ?? await loadStagehand();
-  const usage = { input: 0, output: 0, calls: 0, images: 0, imageBytes: 0 };
-  const model = clientModel({ provider: job.provider, model: job.model, apiKey, counter, usage, caps: job.caps, agentUsage });
+  const usage = { input: 0, output: 0, calls: 0, images: 0, imageBytes: 0, retries: [] };
+  const model = clientModel({ provider: job.provider, model: job.model, apiKey, counter, usage, caps: job.caps, agentUsage, deadline: Date.now() + job.caps.wallClockMs });
   const browser = await localBrowser.launch({ executablePath: chromiumPath, headless: true, chromiumSandbox: false, viewport: { width: 1280, height: 900 } });
   let sh = null;
   try {
@@ -185,5 +195,5 @@ export async function runStagehandSession({ job, apiKey, counter, run, agentUsag
     await browser.close().catch(() => {});
   }
   return { adapter: 'harness/hosted/stagehand.js', package: '@browserbasehq/stagehand', version, actModelUsage: { input: usage.input, output: usage.output }, actModelCalls: usage.calls,
-    images: { count: usage.images, bytes: usage.imageBytes }, actNote: ACT_NOTE };
+    images: { count: usage.images, bytes: usage.imageBytes }, actRetries: usage.retries, actNote: ACT_NOTE };
 }

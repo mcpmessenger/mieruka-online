@@ -15,7 +15,7 @@ import { connectStack } from '../registry/connect.js';
 import { createVerbSession } from '../registry/verbs.js';
 import { runTaskAgent, MAX_RESULT_CHARS } from './agent.js';
 import { verifyEndState } from './verify-task.js';
-import { redact } from './providers.js';
+import { redact, isProviderErrorText, NO_VERDICT, NO_VERDICT_LABEL, RETRY_DELAYS_MS, RETRY_STATUSES } from './providers.js';
 import { VERIFY_METHOD, VERIFY_METHOD_ID, readGlazyrPageState, readPlaywrightPageState, readPuppeteerPageState } from './page-state.js';
 
 export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'cdp', 'browser-use', 'stagehand'];
@@ -53,7 +53,8 @@ export async function runTask(job, apiKey, opts = {}) {
 
   // readPageState: the verifier's read of the final page from the browser itself (page-state/v2), not the run's tokens
   const drive = async (session, readPageState) => {
-    agent = await runTaskAgent({ session, counter: sw, provider: job.provider, model: job.model, apiKey, goal: job.goal, startUrl: job.url, caps: job.caps });
+    agent = await runTaskAgent({ session, counter: sw, provider: job.provider, model: job.model, apiKey, goal: job.goal, startUrl: job.url, caps: job.caps,
+      ...(opts.callModelImpl ? { callModelImpl: opts.callModelImpl } : {}), ...(opts.sleep ? { sleep: opts.sleep } : {}), ...(opts.now ? { now: opts.now } : {}) });   // tests only
     sw.use(verification);
     try { onPhase?.('verifying'); } catch { /* status reporting never affects the run */ }
     try { pageState = await readPageState(); } catch (e) { pageStateError = e.message; }
@@ -92,6 +93,8 @@ export async function runTask(job, apiKey, opts = {}) {
   // model tokens: the agent's calls plus Stagehand's act() calls
   if (stagehand && agent) agent.modelUsage = { input: (agent.modelUsage?.input ?? 0) + stagehand.actModelUsage.input, output: (agent.modelUsage?.output ?? 0) + stagehand.actModelUsage.output };
   const stoppedBy = agent?.stoppedBy ?? null;
+  // amendment 2026-12-06: a run that ended on a provider error has no verdict (not a FAIL)
+  const providerError = !stoppedBy && isProviderErrorText(agent?.error);
   const { tokensIn, tokensOut, tokensTotal } = served.getTotals();
   const result = {
     runId: job.jobId, scenarioId: 'task', stack: job.stack, model: job.model,
@@ -102,7 +105,9 @@ export async function runTask(job, apiKey, opts = {}) {
   const out = {
     result,
     task: { url: job.url, goal: job.goal, expected: job.expected },
-    agent: { provider: job.provider, model: job.model, turns: agent?.turns ?? 0, modelUsage: agent?.modelUsage ?? { input: 0, output: 0 }, claim: agent?.agentClaim ?? null, steps: agent?.steps ?? [], error: agent?.error ?? setupError ?? null, resultCharLimit: MAX_RESULT_CHARS },
+    agent: { provider: job.provider, model: job.model, turns: agent?.turns ?? 0, modelUsage: agent?.modelUsage ?? { input: 0, output: 0 }, claim: agent?.agentClaim ?? null, steps: agent?.steps ?? [], error: agent?.error ?? setupError ?? null, resultCharLimit: MAX_RESULT_CHARS,
+      retries: [...(agent?.retries ?? []), ...(stagehand?.actRetries ?? [])], retryPolicy: { statuses: RETRY_STATUSES, delaysMs: RETRY_DELAYS_MS, amendment: '2026-12-06' } },
+    ...(providerError ? { classification: NO_VERDICT, classificationLabel: NO_VERDICT_LABEL } : {}),
     verifier: { ...verdict, methodId: VERIFY_METHOD_ID, method: VERIFY_METHOD, verificationReadTokens: verification.getTotals().tokensTotal, ...(pageStateError ? { pageStateError } : {}) },
     stoppedBy,
     ...(browserUse ? { browserUse } : {}),

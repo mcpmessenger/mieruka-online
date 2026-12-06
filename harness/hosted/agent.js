@@ -9,11 +9,14 @@
  * Caps (any one stops the run, recorded as stopped with the cap named):
  *   tokens     served tokens (the Mieruka count) + model tokens (input + output), each against the cap
  *   wall clock elapsed time since the run started
- *   turns      model calls
+ *   turns      model calls (a retried call counts each attempt)
+ * Provider retry (amendment 2026-12-06): a model call answered 429 or 503 is retried up to 4 times, 15 / 30 / 60 / 120 s
+ * apart, same model, only while the wait and the next attempt stay inside the wall-clock and turn caps; each retry is
+ * recorded (retries). A run that ends on a provider error is marked providerError (no verdict, providers.js).
  * Tool results longer than MAX_RESULT_CHARS are cut before they reach the model (disclosed on the
  * receipt); the served-token count always covers the full response the stack returned.
  */
-import { callModel } from './providers.js';
+import { callModel, withProviderRetry, isProviderErrorText } from './providers.js';
 
 export const MAX_RESULT_CHARS = 40_000;
 
@@ -45,11 +48,12 @@ export class CapReached extends Error {
  *           caps: { tokens: number, wallClockMs: number, maxTurns: number }, callModelImpl?: Function, now?: () => number }} p
  * @returns {Promise<{ stoppedBy: string|null, agentClaim: string|null, turns: number, modelUsage: { input: number, output: number }, steps: object[], error: string|null }>}
  */
-export async function runTaskAgent({ session, counter, provider, model, apiKey, goal, startUrl, caps, callModelImpl = callModel, now = Date.now }) {
+export async function runTaskAgent({ session, counter, provider, model, apiKey, goal, startUrl, caps, callModelImpl = callModel, now = Date.now, sleep }) {
   const t0 = now();
   const usage = { input: 0, output: 0 };
   const steps = [];
-  let turns = 0, agentClaim = null, stoppedBy = null, error = null;
+  const retries = [];
+  let turns = 0, calls = 0, agentClaim = null, stoppedBy = null, error = null;
   const check = () => {
     const served = counter.getTotals().tokensTotal;
     const modelTokens = usage.input + usage.output;
@@ -70,9 +74,17 @@ export async function runTaskAgent({ session, counter, provider, model, apiKey, 
     steps.push({ tool: 'read', by: 'harness', args: {} });
     messages.push({ role: 'user', content: `The browser is on the start page. Its current content:\n\n${clip(String(first ?? ''))}` });
     for (;;) {
-      check();
-      turns += 1;
-      const r = await callModelImpl({ provider, model, apiKey, system: systemPrompt(goal, startUrl), messages, tools: TOOLS });
+      calls += 1;
+      const call = calls;
+      const r = await withProviderRetry(async () => {
+        check();   // every attempt, a retry included, is inside the caps
+        turns += 1;
+        return callModelImpl({ provider, model, apiKey, system: systemPrompt(goal, startUrl), messages, tools: TOOLS });
+      }, {
+        canRetry: delayMs => now() - t0 + delayMs < caps.wallClockMs && turns < caps.maxTurns,
+        record: x => retries.push({ call, ...x, at: new Date(now()).toISOString() }),
+        ...(sleep ? { sleep } : {}),
+      });
       usage.input += r.usage.input; usage.output += r.usage.output;
       messages.push(r.assistant);
       check();
@@ -90,7 +102,7 @@ export async function runTaskAgent({ session, counter, provider, model, apiKey, 
           else if (call.name === 'submit') content = await session.submit();
           else { content = `unknown tool ${call.name}`; isError = true; }
         } catch (e) {
-          if (e instanceof CapReached || e?.name === 'TokenCapError') throw e;
+          if (e instanceof CapReached || e?.name === 'TokenCapError' || e?.name === 'ProviderError') throw e;
           content = `the ${call.name} failed: ${e.message}`; isError = true;
         }
         steps.push({ tool: call.name, args: call.name === 'type' ? { field: call.input?.field, text: `(${String(call.input?.text ?? '').length} characters)` } : call.input, isError });
@@ -104,5 +116,5 @@ export async function runTaskAgent({ session, counter, provider, model, apiKey, 
     else if (e?.name === 'TokenCapError') stoppedBy = `token cap (${caps.tokens.toLocaleString('en-US')} tokens)`;
     else error = e.message;
   }
-  return { stoppedBy, agentClaim, turns, modelUsage: usage, steps, error };
+  return { stoppedBy, agentClaim, turns, modelUsage: usage, steps, error, retries, providerError: !stoppedBy && isProviderErrorText(error) };
 }

@@ -84,6 +84,40 @@ export async function callModel({ provider, model, apiKey, system, messages, too
   throw new Error(`unknown provider ${provider}`);
 }
 
+/**
+ * Provider errors (amendment 2026-12-06, docs/amendments/2026-12-06-provider-retry.md).
+ *
+ * A run that ends on a provider error has no verdict: it is not a FAIL, it is left out of pass/fail tallies, and its
+ * tokens per correct task stay null. The classification is read from the run's recorded error text, so receipts
+ * recorded before the amendment are classified by the same rule as new ones (their records are never rewritten).
+ * Provider error = the model API answered 429, 500, 502, 503 or 504, or could not be reached.
+ * Retried (same model, no fallback): 429 and 503 only, up to 4 times per model call, 15 / 30 / 60 / 120 s apart,
+ * never past the run's wall-clock or model-call caps.
+ */
+export const PROVIDER_ERROR_RE = /^model API (?:error (?:429|500|502|503|504)\b|unreachable\b)/;
+export const NO_VERDICT = 'no-verdict-provider-error';
+export const NO_VERDICT_LABEL = 'No verdict \u2014 provider error';
+export const RETRY_STATUSES = [429, 503];
+export const RETRY_DELAYS_MS = [15_000, 30_000, 60_000, 120_000];
+export const isProviderErrorText = text => PROVIDER_ERROR_RE.test(String(text ?? ''));
+export const isRetryable = e => RETRY_STATUSES.includes(e?.status);
+
+/**
+ * One model call with the bounded retry. attempt(): the call. canRetry(delayMs): false when waiting delayMs and
+ * calling again would pass a cap (then the error is thrown as it is). Each retry is recorded with record().
+ */
+export async function withProviderRetry(attempt, { canRetry = () => true, record = () => {}, sleep = ms => new Promise(r => setTimeout(r, ms)), delays = RETRY_DELAYS_MS } = {}) {
+  for (let n = 0; ; n++) {
+    try { return await attempt(n); }
+    catch (e) {
+      const delayMs = delays[n];
+      if (!isRetryable(e) || delayMs === undefined || !canRetry(delayMs)) throw e;
+      record({ retry: n + 1, status: e.status, error: String(e.message ?? '').slice(0, 300), delayMs });
+      await sleep(delayMs);
+    }
+  }
+}
+
 /** One model API POST: 120 s timeout; a non-2xx answer throws with the provider's message, key redacted. */
 export async function post(fetchImpl, url, headers, body, apiKey) {
   let r;

@@ -59,8 +59,34 @@ function browserUseNote(rec) {
   return `<p class="note browser-use-disclosure"><strong>${esc(BROWSER_USE_DISCLOSURE)}</strong>${esc(shots)}${esc(own)}</p>`;
 }
 
-/** Did this run fail (not completed, or completed without a PASS)? */
+/**
+ * Provider errors (amendment 2026-12-06): a run that ended on a provider error has no verdict. It is not a FAIL, it
+ * is left out of pass/fail tallies, and tokens per correct task stay null; served tokens are shown as measured.
+ * Derived from the record itself: the classification a new run records, or, for any receipt, its recorded agent
+ * error (the same rule as harness/hosted/providers.js PROVIDER_ERROR_RE). Records are never rewritten.
+ */
+export const PROVIDER_ERROR_RE = /^model API (?:error (?:429|500|502|503|504)\b|unreachable\b)/;
+export const NO_VERDICT_LABEL = 'No verdict \u2014 provider error';
+export function isProviderError(rec) {
+  if (rec?.classification === 'no-verdict-provider-error') return true;
+  return !rec?.stoppedBy && rec?.status !== 'invalid' && !isLimitStopped(rec) && PROVIDER_ERROR_RE.test(String(rec?.agent?.error ?? ''));
+}
+export function providerErrorSummary(rec) {
+  return `<div class="provider-error-summary" role="note" style="border:1px solid var(--border);border-radius:6px;padding:.5rem .8rem;margin:.5rem 0 1rem">
+    <p style="margin:.2rem 0"><strong>${esc(NO_VERDICT_LABEL)}:</strong> ${esc(clipText(rec.agent?.error ?? '', 400))}</p>
+    <p class="cell-sub">The model provider failed the run, so it has no verdict: it is not a FAIL, it is left out of pass/fail tallies, and its tokens per correct task stay unset. Served tokens are shown as measured.</p>
+  </div>`;
+}
+function retriesTable(rec) {
+  const rs = rec.agent?.retries ?? [];
+  if (!rs.length) return rec.agent?.retryPolicy ? '<p class="note">Provider retries: none.</p>' : '';
+  return `<p class="note">Provider retries (429 and 503 only, same model, inside the run's caps):</p><div class="table-wrap"><table class="receipt-table"><thead><tr><th>Call</th><th class="num">Retry</th><th>Error</th><th class="num">Delay</th><th>At</th></tr></thead><tbody>${
+    rs.map(x => `<tr><td>${x.actCall ? `act() call ${fmt(x.actCall)}` : `model call ${fmt(x.call)}`}</td><td class="num">${fmt(x.retry)}</td><td>${esc(x.error)}</td><td class="num">${fmt(Math.round((x.delayMs ?? 0) / 1000))} s</td><td>${esc(x.at ?? '')}</td></tr>`).join('')}</tbody></table></div>`;
+}
+
+/** Did this run fail (not completed, or completed without a PASS)? A provider-error run did not fail: it has no verdict. */
 export function runFailed(rec) {
+  if (isProviderError(rec)) return false;
   if (rec.status !== 'done') return true;
   if (rec.verifier) return rec.verifier.verdict !== 'PASS';
   return !(rec.results ?? []).length || (rec.results ?? []).some(r => !r.success);
@@ -91,6 +117,7 @@ export function limitSummary(rec) {
 
 export function failureSummary(rec) {
   if (isLimitStopped(rec)) return limitSummary(rec);
+  if (isProviderError(rec)) return providerErrorSummary(rec);
   if (!runFailed(rec)) return '';
   const v = rec.verifier, ev = v?.evidence ?? {};
   const exp = rec.task?.expected ?? {};
@@ -124,8 +151,9 @@ export function renderHostedReceipt(rec, id) {
   const s = r?.stacks?.[0];
   const result = rec.results?.[0];
   const v = rec.verifier;
-  const statusLine = `${esc(STATUS[rec.status] ?? rec.status)}${rec.stoppedBy ? ` (${esc(rec.stoppedBy)})` : ''}`;
-  const verdict = isLimitStopped(rec) ? '<span class="muted">LIMIT-STOPPED (not scored)</span>' : rec.status === 'invalid' ? '<span class="fail">INVALID</span>' : v ? `<span class="${v.verdict === 'PASS' ? 'pass' : 'fail'}">${esc(v.verdict)}</span>` : '<span class="muted">none</span>';
+  const pe = isProviderError(rec);
+  const statusLine = pe ? 'ended on a provider error (no verdict)' : `${esc(STATUS[rec.status] ?? rec.status)}${rec.stoppedBy ? ` (${esc(rec.stoppedBy)})` : ''}`;
+  const verdict = pe ? `<span class="muted">${esc(NO_VERDICT_LABEL)}</span>` : isLimitStopped(rec) ? '<span class="muted">LIMIT-STOPPED (not scored)</span>' : rec.status === 'invalid' ? '<span class="fail">INVALID</span>' : v ? `<span class="${v.verdict === 'PASS' ? 'pass' : 'fail'}">${esc(v.verdict)}</span>` : '<span class="muted">none</span>';
   const evidence = v?.evidence?.checks?.length ? `<ul>${v.evidence.checks.map(c => `<li>${esc(c.kind === 'text' ? `text "${c.expected}"` : `URL ${c.expected}`)}: ${c.found ? '<span class="pass">found</span>' : '<span class="fail">not found</span>'}${c.kind === 'url' ? ` (final URL ${esc(c.actual ?? 'unknown')})` : ''}${c.excerpt ? `<span class="cell-sub">…${esc(c.excerpt)}…</span>` : ''}</li>`).join('')}</ul>` : '';
   const task = rec.task ? `<h2>Task</h2><div class="table-wrap"><table class="receipt-table"><tbody>
       <tr><td>Start URL</td><td><code>${esc(rec.task.url)}</code></td></tr>
@@ -134,7 +162,7 @@ export function renderHostedReceipt(rec, id) {
     </tbody></table></div>` : '';
   const agent = rec.agent ? `<h2>Agent</h2><p>${esc(rec.agent.provider ?? '')} model <code>${esc(rec.agent.model ?? '')}</code> (the fixed default for the provider unless an operator launch), ${fmt(rec.agent.turns)} model calls, model tokens ${fmt(rec.agent.modelUsage?.input)} in / ${fmt(rec.agent.modelUsage?.output)} out.</p>
     ${rec.agent.claim ? `<p class="note">The agent's own claim, recorded and not used for the verdict: “${esc(String(rec.agent.claim).slice(0, 400))}”</p>` : ''}
-    ${rec.agent.error ? `<p class="note">Run error: ${esc(rec.agent.error)}</p>` : ''}` : '';
+    ${rec.agent.error ? `<p class="note">${pe ? 'Provider error' : 'Run error'}: ${esc(rec.agent.error)}</p>` : ''}${retriesTable(rec)}` : '';
   const body = `
     <p class="muted"><a href="/hosted">&larr; Hosted runs</a></p>
     <h1>Hosted receipt</h1>
@@ -150,11 +178,11 @@ export function renderHostedReceipt(rec, id) {
     </div>
     ${s ? `<div class="table-wrap"><table class="receipt-table"><thead><tr><th>Stack</th><th class="num">Served tokens</th><th class="num">Latency</th><th>Result</th></tr></thead><tbody><tr>
       <td><strong>${esc(stackLabel(s.stack))}</strong></td><td class="num">${s.status === 'INVALID' ? 'not scored' : fmt(s.tokensTotal)}</td><td class="num">${fmt(s.latencyMs)} ms</td>
-      <td>${isLimitStopped(rec) ? '<span class="muted">LIMIT-STOPPED</span>' : s.status === 'INVALID' ? '<span class="fail">INVALID</span>' : s.success ? '<span class="pass">PASS</span>' : '<span class="fail">FAIL</span>'}</td></tr>
+      <td>${pe ? `<span class="muted">${esc(NO_VERDICT_LABEL)}</span>` : isLimitStopped(rec) ? '<span class="muted">LIMIT-STOPPED</span>' : s.status === 'INVALID' ? '<span class="fail">INVALID</span>' : s.success ? '<span class="pass">PASS</span>' : '<span class="fail">FAIL</span>'}</td></tr>
       ${s.invalidReason ? `<tr><td colspan="4"><span class="cell-sub">Not scored: ${esc(s.invalidReason)}</span></td></tr>` : ''}</tbody></table></div>` : ''}
     ${isBrowserUse(rec) ? browserUseNote(rec) : ''}${isStagehand(rec) ? stagehandNote(rec) : ''}
     ${task}
-    ${v ? `<h2>Verifier</h2><p>${verdict} — ${esc(v.reason)}</p>${verifierMethod(v)}${evidence}${v.evidence?.pageExcerpt ? `<p class="note">Final page text (start, from the browser): <span class="cell-sub">${esc(v.evidence.pageExcerpt)}</span></p>` : ''}` : ''}
+    ${v ? `<h2>Verifier</h2><p>${verdict} — ${pe ? 'the run ended on a provider error, so this page check is recorded and not scored: ' : ''}${esc(v.reason)}</p>${verifierMethod(v)}${evidence}${v.evidence?.pageExcerpt ? `<p class="note">Final page text (start, from the browser): <span class="cell-sub">${esc(v.evidence.pageExcerpt)}</span></p>` : ''}` : ''}
     ${agent}
     <h2>Calls</h2>
     ${callsTable(result)}
@@ -292,10 +320,11 @@ export function resultSummary(rec, id) {
   const s = rec.receipt?.stacks?.[0] ?? null;
   const limited = isLimitStopped(rec);
   const invalid = limited || rec.status === 'invalid' || s?.status === 'INVALID';
+  const pe = !limited && isProviderError(rec);
   const failed = !limited && runFailed(rec);
   return {
-    id, status: rec.status, final: true, limitStopped: limited,
-    verdict: limited ? 'LIMIT-STOPPED' : invalid ? 'INVALID' : rec.verifier?.verdict ?? (failed ? 'FAIL' : 'PASS'),
+    id, status: rec.status, final: true, limitStopped: limited, providerError: pe,
+    verdict: pe ? NO_VERDICT_LABEL : limited ? 'LIMIT-STOPPED' : invalid ? 'INVALID' : rec.verifier?.verdict ?? (failed ? 'FAIL' : 'PASS'),
     stack: s?.stack ?? rec.stack ?? null, stackLabel: stackLabel(s?.stack ?? rec.stack ?? ''),
     servedTokens: invalid ? null : (s?.tokensTotal ?? null),
     modelTokens: rec.agent?.modelUsage ? { input: rec.agent.modelUsage.input ?? 0, output: rec.agent.modelUsage.output ?? 0 } : null,
@@ -304,7 +333,7 @@ export function resultSummary(rec, id) {
     expected: rec.task?.expected ?? null,
     stoppedBy: rec.stoppedBy ?? null,
     failed,
-    failureHtml: failed || limited ? failureSummary(rec) : '',
+    failureHtml: failed || limited || pe ? failureSummary(rec) : '',
     receiptUrl: `/receipts/${id}`,
     servedNote: isBrowserUse(rec) ? BROWSER_USE_DISCLOSURE : isStagehand(rec) ? STAGEHAND_ACT_NOTE : null,
   };
@@ -406,7 +435,7 @@ export function renderRunPage() {
         var res = run.result;
         if (res && res.final) {
           head.appendChild(document.createTextNode(' '));
-          head.appendChild(el('span', res.verdict === 'PASS' ? 'verdict pass' : res.limitStopped ? 'verdict none' : 'verdict fail', res.verdict));
+          head.appendChild(el('span', res.verdict === 'PASS' ? 'verdict pass' : res.limitStopped || res.providerError ? 'verdict none' : 'verdict fail', res.verdict));
           c.appendChild(head);
           var dl = el('div', 'result-body');
           if (res.missing) row(dl, 'Result', 'no receipt is available for this run');
@@ -446,7 +475,7 @@ export function renderRunPage() {
           var t = r.result.servedTokens, li = el('li');
           li.appendChild(el('strong', null, labelOf(r.stack) + ' '));
           li.appendChild(document.createTextNode(num(t) + ' tokens'));
-          li.appendChild(el('span', r.result.verdict === 'PASS' ? 'verdict pass' : 'verdict fail', ' ' + r.result.verdict));
+          li.appendChild(el('span', r.result.verdict === 'PASS' ? 'verdict pass' : r.result.providerError ? 'verdict none' : 'verdict fail', ' ' + r.result.verdict));
           li.appendChild(el('span', 'cell-sub', t === hi ? 'the highest served-token count here' : (t > 0 ? (hi / t).toFixed(1) + '\\u00d7 fewer served tokens than ' + labelOf(done[done.length - 1].stack) : 'no served tokens')));
           ol.appendChild(li);
         });
