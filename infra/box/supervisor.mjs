@@ -242,7 +242,7 @@ async function jobTask(job, cfg) {
 
   const { uid, gid } = runnerIds();
   const jobFile = `/tmp/mieruka-task-${job.jobId}.json`, outFile = `/tmp/mieruka-task-${job.jobId}.out.json`;
-  const spec = { jobId: job.jobId, stack: job.stack, url: job.url, goal: job.goal, expected: job.expected, provider: job.provider, model: job.model, caps: { tokens: cap.tokens, wallClockMs: cap.wallClockMs, maxTurns: cap.maxTurns } };
+  const spec = { jobId: job.jobId, stack: job.stack, url: job.url, goal: job.goal, expected: job.expected, provider: job.provider, model: job.model, caps: { tokens: cap.tokens, wallClockMs: cap.wallClockMs, maxTurns: cap.maxTurns }, ...(typeof job.suiteTask === 'string' ? { suiteTask: job.suiteTask } : {}) };
   fs.writeFileSync(jobFile, JSON.stringify(spec)); fs.chownSync(jobFile, uid, gid);
   fs.writeFileSync(outFile, ''); fs.chownSync(outFile, uid, gid);
   // the task runner prints a phase line when the agent has stopped and the verifier reads the page
@@ -265,7 +265,8 @@ async function jobTask(job, cfg) {
   return {
     status: stoppedBy ? 'stopped' : doc.agent?.error ? 'failed' : 'done', stoppedBy, runId: job.jobId, receipt, results: [doc.result],
     task: doc.task, agent: doc.agent, verifier: doc.verifier, ...(doc.browserUse ? { browserUse: doc.browserUse } : {}), ...(doc.stagehand ? { stagehand: doc.stagehand } : {}),
-    ...(doc.classification ? { classification: doc.classification, classificationLabel: doc.classificationLabel } : {}), egress, stderrTail,
+    ...(doc.classification ? { classification: doc.classification, classificationLabel: doc.classificationLabel } : {}),
+    ...(doc.suite ? { suite: doc.suite } : {}), ...(['paid', 'free-1', 'free-2'].includes(job.keyLabel) ? { keyLabel: job.keyLabel } : {}), egress, stderrTail,
     costNote: config.modelRate?.[job.model] === undefined ? `estimatedCostUSD uses harness/config.json rates; none is configured for ${job.model}, so it reads 0` : null,
   };
 }

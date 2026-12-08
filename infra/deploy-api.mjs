@@ -34,7 +34,7 @@ const secrets = JSON.parse(fs.readFileSync(secretsFile, 'utf8'));
 
 // package: the Lambda keeps the repo's layout so relative imports resolve
 const stage = fs.mkdtempSync(path.join(os.tmpdir(), 'mieruka-api-'));
-const files = ['infra/api/index.mjs', 'infra/api/intake.mjs', 'harness/hosted/targets.js', 'harness/hosted/providers.js', 'harness/registry/security.js', 'harness/intake.js'];
+const files = ['infra/api/index.mjs', 'infra/api/intake.mjs', 'harness/hosted/targets.js', 'harness/hosted/providers.js', 'harness/hosted/agent-suite.js', 'harness/registry/security.js', 'harness/intake.js'];
 for (const f of files) { fs.mkdirSync(path.join(stage, path.dirname(f)), { recursive: true }); fs.copyFileSync(path.join(ROOT, f), path.join(stage, f)); }
 fs.writeFileSync(path.join(stage, 'package.json'), JSON.stringify({ name: 'mieruka-api', private: true, type: 'module' }));
 const hash = sha256(files.map(f => fs.readFileSync(path.join(ROOT, f), 'utf8')).join('\n')).slice(0, 16);

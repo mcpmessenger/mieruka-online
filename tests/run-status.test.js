@@ -17,12 +17,12 @@ import { renderRunPage, renderHostedReceipt, renderHostedPending, renderHostedIn
 
 const ROOT = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..');
 
-// the hosted function as deployed: hosted.mjs beside render-hosted.js, render.js and data.js (build.js copies them so)
+// the hosted function as deployed: hosted.mjs beside render-hosted.js, render.js, data.js and agent-suite-index.js (build.js copies them so)
 let createHostedHandler;
 beforeAll(async () => {
   const d = fs.mkdtempSync(path.join(os.tmpdir(), 'mieruka-hosted-func-'));
   fs.copyFileSync(path.join(ROOT, 'app', 'public', 'functions', 'hosted.mjs'), path.join(d, 'index.mjs'));
-  for (const f of ['render-hosted.js', 'render.js', 'data.js']) fs.copyFileSync(path.join(ROOT, 'app', 'public', f), path.join(d, f));
+  for (const f of ['render-hosted.js', 'render.js', 'data.js', 'agent-suite-index.js']) fs.copyFileSync(path.join(ROOT, 'app', 'public', f), path.join(d, f));
   fs.writeFileSync(path.join(d, 'package.json'), JSON.stringify({ type: 'module' }));
   ({ createHostedHandler } = await import(path.join(d, 'index.mjs')));
 });

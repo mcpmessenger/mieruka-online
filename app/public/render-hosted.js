@@ -120,6 +120,25 @@ export function runFailed(rec) {
   return !(rec.results ?? []).length || (rec.results ?? []).some(r => !r.success);
 }
 
+/** An agent-suite check (A1 field, A4 paragraph) as one list item: expected vs observed. */
+function suiteCheckItem(c, ev) {
+  const ok = c.found ? '<span class="pass">found</span>' : '<span class="fail">not found</span>';
+  if (c.kind === 'field') return `<li>field <code>${esc(c.field)}</code>: expected <code>${esc(JSON.stringify(c.expected))}</code>, observed <code>${esc(JSON.stringify(c.observed))}</code>: ${ok}</li>`;
+  return `<li>opening paragraph${ev.referenceRevision ? ` (reference: Wikipedia revision ${esc(ev.referenceRevision)}, fetched by the verifier)` : ''}: ${ok}${c.referenceWords ? ` (${fmt(c.matchedWords)} of ${fmt(c.referenceWords)} reference words matched in order)` : ''}
+    <span class="cell-sub">Expected: ${esc(clipText(c.expected, 600))}</span><span class="cell-sub">Observed (the agent's answer): ${esc(clipText(c.observed ?? 'none', 600))}</span></li>`;
+}
+/** Expected vs observed rows of an agent-suite run's failure summary. */
+function suiteRows(rec, row, code) {
+  const ev = rec.verifier?.evidence ?? {};
+  const checks = (ev.checks ?? []).filter(c => c.kind === 'field' || c.kind === 'paragraph');
+  const urlCheck = (ev.checks ?? []).find(c => c.kind === 'url');
+  return [
+    urlCheck ? row('Expected URL', code(urlCheck.expected)) : '',
+    ...checks.map(c => c.kind === 'field'
+      ? row(`Field ${esc(c.field)}`, `expected ${code(JSON.stringify(c.expected))}, observed ${code(JSON.stringify(c.observed))}`)
+      : row('Expected paragraph', esc(clipText(c.expected, 300))) + row('Observed answer', esc(clipText(c.observed ?? 'none', 300)))),
+  ].join('');
+}
 /** The last stack call that returned without an error (the counter's actions on the result). */
 export function lastCompletedCall(rec) {
   const acts = (rec.results?.[0]?.actions ?? []).filter(a => !a.isError);
@@ -181,7 +200,7 @@ export function failureSummary(rec) {
   return `<div class="failure-summary" role="note" style="border:1px solid #b3261e;border-radius:6px;padding:.5rem .8rem;margin:.5rem 0 1rem">
     <p style="margin:.2rem 0 .4rem"><span class="fail"><strong>Why this run failed:</strong></span> ${esc(reason)}</p>
     <div class="table-wrap"><table class="receipt-table"><tbody>
-      ${rec.task ? `${row('Expected text', code(exp.text))}${row('Expected URL', code(exp.url))}` : row('Expected', 'the scenario\'s scripted checks')}
+      ${rec.suite ? suiteRows(rec, row, code) : rec.task ? `${row('Expected text', code(exp.text))}${row('Expected URL', code(exp.url))}` : row('Expected', 'the scenario\'s scripted checks')}
       ${row('Observed text', esc(observedText))}
       ${row('Observed URL', ev.finalUrl ? `<code>${esc(observedUrl)}</code>` : esc(observedUrl))}
       ${rec.task ? row('Last completed call', esc(lastCompletedCall(rec))) : ''}
@@ -199,7 +218,7 @@ export function renderHostedReceipt(rec, id) {
   const pe = isProviderError(rec);
   const statusLine = pe ? 'ended on a provider error (no verdict)' : `${esc(STATUS[rec.status] ?? rec.status)}${rec.stoppedBy ? ` (${esc(rec.stoppedBy)})` : ''}`;
   const verdict = pe ? `<span class="muted">${esc(NO_VERDICT_LABEL)}</span>` : isLimitStopped(rec) ? '<span class="muted">LIMIT-STOPPED (not scored)</span>' : rec.status === 'invalid' ? '<span class="fail">INVALID</span>' : v ? `<span class="${v.verdict === 'PASS' ? 'pass' : 'fail'}">${esc(v.verdict)}</span>` : '<span class="muted">none</span>';
-  const evidence = v?.evidence?.checks?.length ? `<ul>${v.evidence.checks.map(c => `<li>${esc(c.kind === 'text' ? `text "${c.expected}"` : `URL ${c.expected}`)}: ${c.found ? '<span class="pass">found</span>' : '<span class="fail">not found</span>'}${c.kind === 'url' ? ` (final URL ${esc(c.actual ?? 'unknown')})` : ''}${c.excerpt ? `<span class="cell-sub">…${esc(c.excerpt)}…</span>` : ''}</li>`).join('')}</ul>` : '';
+  const evidence = v?.evidence?.checks?.length ? `<ul>${v.evidence.checks.map(c => c.kind === 'field' || c.kind === 'paragraph' ? suiteCheckItem(c, v.evidence) : `<li>${esc(c.kind === 'text' ? `text "${c.expected}"` : `URL ${c.expected}`)}: ${c.found ? '<span class="pass">found</span>' : '<span class="fail">not found</span>'}${c.kind === 'url' ? ` (final URL ${esc(c.actual ?? 'unknown')})` : ''}${c.excerpt ? `<span class="cell-sub">…${esc(c.excerpt)}…</span>` : ''}</li>`).join('')}</ul>` : '';
   const task = rec.task ? `<h2>Task</h2><div class="table-wrap"><table class="receipt-table"><tbody>
       <tr><td>Start URL</td><td><code>${esc(rec.task.url)}</code></td></tr>
       <tr><td>Goal</td><td>${esc(rec.task.goal)}</td></tr>
@@ -216,6 +235,8 @@ export function renderHostedReceipt(rec, id) {
     <div class="meta-row">
       <span><strong>Receipt:</strong> <code>${esc(id)}</code></span>
       <span><strong>Kind:</strong> ${esc(rec.kind)}${rec.edition ? ` (edition ${esc(rec.edition)})` : ''}</span>
+      ${rec.suite ? `<span><strong>Suite:</strong> ${esc(rec.suite.id)} task ${esc(rec.suite.task)} (${esc(rec.suite.name)}, agent version of ${esc(rec.suite.scenarioOf)}; verifier <code>${esc(rec.suite.verifier)}</code>) <a href="/agent-suite">agent-suite table</a></span>` : ''}
+      ${rec.keyLabel ? `<span><strong>Model key:</strong> ${esc(rec.keyLabel === 'paid' ? 'paid-tier Gemini key (label only)' : `free-tier Gemini key ${rec.keyLabel.slice(-1)} (label only)`)}</span>` : ''}
       <span><strong>Stack:</strong> ${esc(stackLabel(s?.stack ?? rec.stack ?? ''))}</span>
       <span><strong>Status:</strong> ${statusLine}</span>
       ${rec.caps?.tokens ? `<span><strong>Caps:</strong> ${fmt(rec.caps.tokens)} tokens${rec.caps.wallClockMs ? `, ${fmt(Math.round(rec.caps.wallClockMs / 60000))} min` : ''}${rec.caps.maxTurns ? `, ${fmt(rec.caps.maxTurns)} model calls` : ''} <span class="cell-sub">${esc(CAP_NOTE)}</span></span>` : ''}
@@ -286,12 +307,59 @@ export function renderHostedIndex(list, active = []) {
   return layout('Hosted runs', `
     <h1>Hosted runs</h1>
     <p class="subtitle">Runs made on disposable runner boxes. ${esc(HOSTED_NOTE)} This is a separate dataset from the committed results.</p>
-    <p><a class="btn-primary" href="/run">Run a task</a></p>
+    <p><a class="btn-primary" href="/run">Run a task</a> <a href="/agent-suite">Hosted agent suite (A1, A4)</a></p>
     <h2>In flight</h2>
     <div class="table-wrap"><table class="receipt-table" id="in-flight"><thead><tr><th>Run</th><th>Stack</th><th>Status</th><th>Since</th></tr></thead><tbody>${live || '<tr><td colspan="4" class="muted">No runs in flight.</td></tr>'}</tbody></table></div>
     <h2>Recorded</h2>
     <div class="table-wrap"><table class="receipt-table"><thead><tr><th>Receipt</th><th>Recorded</th></tr></thead><tbody>${rows || '<tr><td colspan="2" class="muted">No hosted runs yet.</td></tr>'}</tbody></table></div>
     ${active.length ? '<script>setTimeout(function () { location.reload(); }, 15000);</script><p class="note">This page refreshes every 15 seconds while runs are in flight.</p>' : ''}
+  `, 'hosted', { sources: [] });
+}
+
+/**
+ * /agent-suite: the hosted agent suite (agent-suite-v1), built from its receipts only. A separate dataset from the
+ * committed scripted table (app/state/runs.json): agent runs are never merged into it, and books-task acceptance
+ * receipts are not part of it. A task has a column only when a receipt backs at least one of its cells; S3 has no
+ * agent version and is shown as "cannot attempt" with no runs.
+ * @param {{ suite: string, cells: { stack: string, task: string, receiptId: string }[] }} index
+ * @param {Record<string, object|null>} receipts  receipt id -> record (null: not readable)
+ */
+export const SUITE_TASK_NAMES = { A1: 'A1 \u2014 agent form submit (agent version of S1)', A4: 'A4 \u2014 agent extraction (agent version of S4)' };
+export const SUITE_STACK_ORDER = ['glazyr', 'playwright', 'axtree', 'cdp', 'browser-use', 'stagehand'];
+export const S3_CANNOT = 'Cannot attempt \u2014 agent loops cannot be killed and resumed mid-flight';
+export function renderAgentSuite(index, receipts) {
+  const cells = (index?.cells ?? []).filter(c => receipts[c.receiptId]);
+  const tasks = ['A1', 'A4'].filter(t => cells.some(c => c.task === t));
+  const cellOf = (stack, task) => cells.find(c => c.stack === stack && c.task === task) ?? null;
+  const stacks = SUITE_STACK_ORDER.filter(s => cells.some(c => c.stack === s));
+  const sums = Object.fromEntries(tasks.map(t => [t, { pass: 0, scored: 0, noVerdict: 0 }]));
+  const cellHtml = (stack, task) => {
+    const c = cellOf(stack, task);
+    if (!c) return '<td class="muted">no receipt</td>';
+    const rec = receipts[c.receiptId];
+    const s = resultSummary(rec, c.receiptId);
+    const pe = s.providerError;
+    if (pe) sums[task].noVerdict++; else if (!s.limitStopped) { sums[task].scored++; if (s.verdict === 'PASS') sums[task].pass++; }
+    const cls = s.verdict === 'PASS' ? 'pass' : pe || s.limitStopped ? 'muted' : 'fail';
+    const perCorrect = s.verdict === 'PASS' && typeof s.servedTokens === 'number' ? fmt(s.servedTokens) : '\u221e';
+    return `<td><span class="${cls}"><strong>${esc(s.verdict)}</strong></span>${rec.stoppedBy ? `<span class="cell-sub">${esc(rec.stoppedBy)}</span>` : ''}
+      <span class="cell-sub">served ${s.servedTokens == null ? '\u2014' : fmt(s.servedTokens)} tokens; tokens per correct task ${pe ? 'unset (no verdict)' : perCorrect}</span>
+      <span class="cell-sub">model ${s.modelTokens ? `${fmt(s.modelTokens.input)} in / ${fmt(s.modelTokens.output)} out` : '\u2014'}; ${s.durationMs == null ? '\u2014' : `${fmt(s.durationMs)} ms`}</span>
+      <span class="cell-sub">retries: ${esc(retriesUsed(rec))}${rec.keyLabel ? `; key: ${esc(rec.keyLabel)}` : ''}</span>
+      <span class="cell-sub"><a href="/receipts/${esc(c.receiptId)}"><code>${esc(c.receiptId.slice(0, 8))}</code></a></span></td>`;
+  };
+  const rows = stacks.map(st => `<tr><td><strong>${esc(stackLabel(st))}</strong></td>${tasks.map(t => cellHtml(st, t)).join('')}<td class="muted">${esc(S3_CANNOT)}</td></tr>`).join('');
+  const tally = tasks.map(t => `<td><strong>${fmt(sums[t].pass)} of ${fmt(sums[t].scored)}</strong> passed<span class="cell-sub">${fmt(sums[t].noVerdict)} with no verdict (provider error), not counted</span></td>`).join('');
+  const any = rows.length > 0;
+  return layout('Agent suite', `
+    <p class="muted"><a href="/hosted">&larr; Hosted runs</a></p>
+    <h1>Hosted agent suite <code>${esc(index?.suite ?? '')}</code></h1>
+    <p class="subtitle">A model drives every stack through the same task text, with the same model and the same caps (200,000 tokens, 10 minutes, 40 model calls). Each cell is one hosted receipt.</p>
+    <p class="note"><strong>A separate dataset.</strong> These are agent runs. The committed scripted table (Home, Dashboard) is scripted, with no model in the loop; nothing here is merged into it or compared with it. Books-task acceptance receipts are not part of this suite.</p>
+    ${any ? `<div class="table-wrap"><table class="receipt-table"><thead><tr><th>Stack</th>${tasks.map(t => `<th>${esc(SUITE_TASK_NAMES[t])}</th>`).join('')}<th>S3 \u2014 session stitch</th></tr></thead>
+      <tbody>${rows}</tbody><tfoot><tr class="totals-row"><td><strong>Passed</strong></td>${tally}<td class="muted">no runs, by design</td></tr></tfoot></table></div>`
+      : '<p class="muted">No agent-suite receipts yet.</p>'}
+    <p class="note">Verdicts: PASS is proven by the end state (A1: the httpbin <code>/post</code> echo holds every specified value; A4: the agent's answer contains the article's opening paragraph, fetched independently by the verifier). FAIL means the agent acted and missed. "No verdict \u2014 provider error" runs are left out of the tallies. Task definitions and match rules: <code>harness/hosted/agent-suite.js</code>, <code>docs/agent-suite/2026-12-08-agent-suite-v1.md</code>. S3 has no agent version: an agent loop cannot be killed and resumed mid-flight, so it is not attempted.</p>
   `, 'hosted', { sources: [] });
 }
 

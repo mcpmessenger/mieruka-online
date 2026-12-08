@@ -19,6 +19,9 @@ import crypto from 'crypto';
 import { checkTarget, TargetRefused } from '../../harness/hosted/targets.js';
 import { keyShapeProblem, PROVIDERS, redact, resolveModel, publicModelList } from '../../harness/hosted/providers.js';
 import { invalidStackReceipt } from '../../harness/intake.js';
+import { TASKS as SUITE_TASKS, SUITE_STACKS } from '../../harness/hosted/agent-suite.js';
+/** Operator-set labels for the key a run used (a label only; the key itself is never recorded). */
+export const KEY_LABELS = ['paid', 'free-1', 'free-2'];
 
 export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'cdp', 'browser-use', 'stagehand'];
 /** Browser Use is unlisted until the runner image that can run it passes acceptance: a visitor's request for it is
@@ -94,12 +97,28 @@ export function createIntake(deps) {
     try { body = JSON.parse(event.isBase64Encoded ? Buffer.from(event.body ?? '', 'base64').toString('utf8') : (event.body ?? '')); } catch { return json(400, { error: 'the body must be JSON' }); }
     const apiKey = typeof body?.apiKey === 'string' ? body.apiKey.trim() : '';
     if (body) body.apiKey = apiKey;
+    const h = Object.fromEntries(Object.entries(event.headers ?? {}).map(([k, val]) => [k.toLowerCase(), val]));
+    const operator = env.OPERATOR_TOKEN_SHA256 && h['x-mieruka-operator'] && safeEqual(sha256(h['x-mieruka-operator']), env.OPERATOR_TOKEN_SHA256);
+    // agent-suite runs (harness/hosted/agent-suite.js): operator launches only; the task text comes from the definition alone
+    let suiteTask = null, keyLabel = null;
+    if (body && typeof body === 'object' && body.suiteTask !== undefined) {
+      if (!operator) return json(403, { error: 'agent-suite runs are operator launches only' });
+      const def = SUITE_TASKS[body.suiteTask];
+      if (!def) return json(400, { error: `suiteTask must be one of ${Object.keys(SUITE_TASKS).join(', ')}` });
+      if (!Array.isArray(body.stacks) || !body.stacks.every(s => SUITE_STACKS.includes(s))) return json(400, { error: `agent-suite stacks must be among ${SUITE_STACKS.join(', ')}` });
+      body.url = def.url; body.goal = def.goal;
+      body.expected = def.expected.url ? { url: def.expected.url } : { text: def.expected.reference };   // for the shape check only
+      suiteTask = def.id;
+    }
+    if (body && typeof body === 'object' && body.keyLabel !== undefined) {
+      if (!operator) return json(403, { error: 'a key label is set by operator launches only' });
+      if (!KEY_LABELS.includes(body.keyLabel)) return json(400, { error: `keyLabel must be one of ${KEY_LABELS.join(', ')}` });
+      keyLabel = body.keyLabel;
+    }
     const v = validateJobBody(body);
     if (v.problem) return json(400, { error: redact(v.problem, apiKey) });
     const job = v.job;
-
-    const h = Object.fromEntries(Object.entries(event.headers ?? {}).map(([k, val]) => [k.toLowerCase(), val]));
-    const operator = env.OPERATOR_TOKEN_SHA256 && h['x-mieruka-operator'] && safeEqual(sha256(h['x-mieruka-operator']), env.OPERATOR_TOKEN_SHA256);
+    if (suiteTask) job.expected = SUITE_TASKS[suiteTask].expected;
     if (!BROWSER_USE_LISTED && !operator && job.stacks.includes('browser-use')) { log({ route: 'POST /jobs', outcome: 'unlisted-stack' }); return json(400, { error: UNLISTED_PROBLEM }); }
     const unlisted = operator ? null : job.stacks.find(s => UNLISTED_STACKS.includes(s));
     if (unlisted) { log({ route: 'POST /jobs', outcome: 'unlisted-stack' }); return json(400, { error: unlistedProblem(unlisted) }); }
@@ -143,8 +162,8 @@ export function createIntake(deps) {
     for (const stack of job.stacks) {
       const jobId = uuid();
       const keyCiphertext = await encrypt(apiKey, { purpose: 'mieruka-visitor-key', jobId });
-      await put(`jobs/${jobId}.json`, JSON.stringify({ jobId, kind: 'task', status: 'queued', stack, provider: job.provider, model, task: { url: job.url, goal: job.goal, expected: job.expected }, queuedAt: now().toISOString(), operator: Boolean(operator) }));
-      await send(JSON.stringify({ jobId, kind: 'task', stack, url: job.url, goal: job.goal, expected: job.expected, provider: job.provider, model, keyCiphertext }));
+      await put(`jobs/${jobId}.json`, JSON.stringify({ jobId, kind: 'task', status: 'queued', stack, provider: job.provider, model, task: { url: job.url, goal: job.goal, expected: job.expected }, queuedAt: now().toISOString(), operator: Boolean(operator), ...(suiteTask ? { suiteTask } : {}), ...(keyLabel ? { keyLabel } : {}) }));
+      await send(JSON.stringify({ jobId, kind: 'task', stack, url: job.url, goal: job.goal, expected: job.expected, provider: job.provider, model, keyCiphertext, ...(suiteTask ? { suiteTask } : {}), ...(keyLabel ? { keyLabel } : {}) }));
       jobs.push({ jobId, stack, receiptUrl: `/receipts/${jobId}`, statusUrl: `/api/jobs/${jobId}` });
     }
     await dispatch().catch(() => {});   // the dispatcher also runs every minute

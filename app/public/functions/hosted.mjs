@@ -3,7 +3,8 @@
 //
 // A receipt address for a job that exists but has not finished shows the job's live status and refreshes
 // itself until the receipt lands. "Not found" is only for an ID with neither a receipt nor an unfinished job.
-import { renderHostedReceipt, renderHostedIndex, renderHostedNotFound, renderHostedPending, renderHostedEnded, resultSummary, endedSummary, IN_FLIGHT } from './render-hosted.js';
+import { renderHostedReceipt, renderHostedIndex, renderHostedNotFound, renderHostedPending, renderHostedEnded, resultSummary, endedSummary, renderAgentSuite, IN_FLIGHT } from './render-hosted.js';
+import { AGENT_SUITE_INDEX } from './agent-suite-index.js';
 import { stackLabel } from './data.js';
 
 const API = (process.env.MIERUKA_API_URL || '').replace(/\/+$/, '');
@@ -61,6 +62,12 @@ export function createHostedHandler({ fetchImpl = globalThis.fetch } = {}) {
     const params = new URL(req.url, 'http://x').searchParams;
     const id = params.get('id');
     if (params.get('format') === 'result') return result(id, res);
+    if (params.get('page') === 'agent-suite') {
+      // every figure from the receipts themselves; an unreadable receipt leaves its cell out
+      const ids = [...new Set(AGENT_SUITE_INDEX.cells.map(c => c.receiptId).filter(x => ID_RE.test(x)))];
+      const got = await Promise.all(ids.map(x => getJson(`/receipts/${x}`, fetchImpl).then(r => [x, r.ok ? r.body : null]).catch(() => [x, null])));
+      return html(res, 200, renderAgentSuite(AGENT_SUITE_INDEX, Object.fromEntries(got)));
+    }
     try {
       if (!id) {
         const [rec, act] = await Promise.all([getJson('/receipts', fetchImpl).catch(() => null), getJson('/jobs', fetchImpl).catch(() => null)]);

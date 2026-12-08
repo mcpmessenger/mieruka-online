@@ -15,6 +15,7 @@ import { connectStack } from '../registry/connect.js';
 import { createVerbSession } from '../registry/verbs.js';
 import { runTaskAgent, MAX_RESULT_CHARS } from './agent.js';
 import { verifyEndState } from './verify-task.js';
+import { verifySuiteTask, SUITE_ID, SUITE_DATE, TASKS as SUITE_TASKS } from './agent-suite.js';
 import { redact, isProviderErrorText, NO_VERDICT, NO_VERDICT_LABEL, RETRY_DELAYS_MS, RETRY_CLASSES, REQUEST_TIMEOUT_MS } from './providers.js';
 import { VERIFY_METHOD, VERIFY_METHOD_ID, readGlazyrPageState, readPlaywrightPageState, readPuppeteerPageState } from './page-state.js';
 
@@ -88,7 +89,10 @@ export async function runTask(job, apiKey, opts = {}) {
     }
   } catch (e) { setupError = e.message; }
 
-  const verdict = pageState ? verifyEndState({ pageState, expected: job.expected })
+  // an agent-suite job (agent-suite.js) is verified by its task's own verifier; any other job by the end-state check
+  const suiteTask = job.suiteTask && SUITE_TASKS[job.suiteTask] ? job.suiteTask : null;
+  const verdict = suiteTask && !setupError ? await verifySuiteTask({ task: suiteTask, pageState, answer: agent?.agentClaim ?? null, fetchImpl: opts.fetchImpl })
+    : pageState ? verifyEndState({ pageState, expected: job.expected })
     : { verdict: 'FAIL', reason: setupError ? `the run did not complete: ${setupError}` : `the final page state could not be read from the browser${pageStateError ? `: ${pageStateError}` : ''}`, evidence: { finalUrl: null, checks: [] } };
   // model tokens: the agent's calls plus Stagehand's act() calls
   if (stagehand && agent) agent.modelUsage = { input: (agent.modelUsage?.input ?? 0) + stagehand.actModelUsage.input, output: (agent.modelUsage?.output ?? 0) + stagehand.actModelUsage.output };
@@ -110,10 +114,12 @@ export async function runTask(job, apiKey, opts = {}) {
       retryPolicy: { classes: RETRY_CLASSES, delaysMs: RETRY_DELAYS_MS, requestTimeoutMs: REQUEST_TIMEOUT_MS, amendments: ['2026-12-06', '2026-12-08'] },
       ...(providerError ? { providerFailure: agent?.providerFailure ?? (stagehand?.providerFailure ? { ...stagehand.providerFailure, elapsedMs: stagehand.providerFailure.atMs - startedMs } : null) } : {}) },
     ...(providerError ? { classification: NO_VERDICT, classificationLabel: NO_VERDICT_LABEL } : {}),
-    verifier: { ...verdict, methodId: VERIFY_METHOD_ID, method: VERIFY_METHOD, verificationReadTokens: verification.getTotals().tokensTotal, ...(pageStateError ? { pageStateError } : {}) },
+    verifier: { ...verdict, methodId: VERIFY_METHOD_ID, method: VERIFY_METHOD,
+      ...(suiteTask ? { methodId: SUITE_TASKS[suiteTask].verifier, method: `agent-suite verifier ${SUITE_TASKS[suiteTask].verifier} (docs/agent-suite/2026-12-08-agent-suite-v1.md); the page state is read from the browser itself (page-state/v2)` } : {}), verificationReadTokens: verification.getTotals().tokensTotal, ...(pageStateError ? { pageStateError } : {}) },
     stoppedBy,
     ...(browserUse ? { browserUse } : {}),
     ...(stagehand ? { stagehand } : {}),
+    ...(suiteTask ? { suite: { id: SUITE_ID, defined: SUITE_DATE, task: suiteTask, name: SUITE_TASKS[suiteTask].name, scenarioOf: SUITE_TASKS[suiteTask].scenarioOf, verifier: SUITE_TASKS[suiteTask].verifier } } : {}),
   };
   return JSON.parse(redact(JSON.stringify(out), apiKey));
 }

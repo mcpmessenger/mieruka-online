@@ -100,6 +100,7 @@ export function vercelConfig(files) {
       // hosted receipts at the Phase 0 address (committed receipts are files and matched above), and their index
       { src: '^/receipts/([A-Za-z0-9-]{8,64})$', dest: '/hosted?id=$1' },
       { src: '^/hosted$', dest: '/hosted' },
+      { src: '^/agent-suite$', dest: '/hosted?page=agent-suite' },   // the hosted agent suite, built from its receipts
       { src: '/(.*)', status: 404, dest: '/404' },
     ],
     overrides,
@@ -129,7 +130,7 @@ export function writeVercelOutput({ outDir, files, vercelDir }) {
     fs.writeFileSync(path.join(d, '.vc-config.json'), JSON.stringify(vc, null, 2));
   };
   fn('api/proxy', 'proxy.mjs');
-  fn('hosted', 'hosted.mjs', ['render-hosted.js', 'render.js', 'data.js']);
+  fn('hosted', 'hosted.mjs', ['render-hosted.js', 'render.js', 'data.js', 'agent-suite-index.js']);
   const config = vercelConfig([...files, '405.html']);
   fs.writeFileSync(path.join(vercelDir, 'config.json'), JSON.stringify(config, null, 2) + '\n');
   return config;
