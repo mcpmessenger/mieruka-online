@@ -91,28 +91,48 @@ export async function callModel({ provider, model, apiKey, system, messages, too
  * tokens per correct task stay null. The classification is read from the run's recorded error text, so receipts
  * recorded before the amendment are classified by the same rule as new ones (their records are never rewritten).
  * Provider error = the model API answered 429, 500, 502, 503 or 504, or could not be reached.
- * Retried (same model, no fallback): 429 and 503 only, up to 4 times per model call, 15 / 30 / 60 / 120 s apart,
+ * Retried (same model, no fallback): 429, 503 and, since amendment v2 (2026-12-08), a timeout with no response at all
+ * (RETRY_CLASSES), up to 4 times per model call, 15 / 30 / 60 / 120 s apart,
  * never past the run's wall-clock or model-call caps.
  */
-export const PROVIDER_ERROR_RE = /^model API (?:error (?:429|500|502|503|504)\b|unreachable\b)/;
+export const PROVIDER_ERROR_RE = /^model API (?:error (?:429|500|502|503|504)\b|unreachable\b|timeout after a partial response\b)/;
 export const NO_VERDICT = 'no-verdict-provider-error';
 export const NO_VERDICT_LABEL = 'No verdict \u2014 provider error';
-export const RETRY_STATUSES = [429, 503];
 export const RETRY_DELAYS_MS = [15_000, 30_000, 60_000, 120_000];
+/**
+ * Error classes of a model API call (amendment v2, 2026-12-08, docs/amendments/2026-12-08-timeout-retry.md):
+ *   '429' / '500' / … the HTTP status the API answered with
+ *   'timeout-no-response'       no response at all (no status line, no headers) within the request timeout
+ *   'timeout-partial-response'  the response had started (status and headers received) when the timeout hit
+ *   'unreachable'               the connection failed (DNS, reset, refused) before any response
+ * Retried: exactly RETRY_CLASSES. A partial-response timeout is never retried.
+ */
+export const RETRY_CLASSES = ['429', '503', 'timeout-no-response'];
+export const RETRY_STATUSES = [429, 503];   // the HTTP part of RETRY_CLASSES
+export const REQUEST_TIMEOUT_MS = 120_000;
+export const errorClass = e => e?.errorClass ?? (Number.isInteger(e?.status) ? String(e.status) : null);
 export const isProviderErrorText = text => PROVIDER_ERROR_RE.test(String(text ?? ''));
-export const isRetryable = e => RETRY_STATUSES.includes(e?.status);
+export const isRetryable = e => RETRY_CLASSES.includes(errorClass(e));
+const isTimeout = e => e?.name === 'TimeoutError' || (e?.name === 'AbortError' && /timeout/i.test(String(e?.message ?? '')));
 
 /**
  * One model call with the bounded retry. attempt(): the call. canRetry(delayMs): false when waiting delayMs and
- * calling again would pass a cap (then the error is thrown as it is). Each retry is recorded with record().
+ * calling again would pass a cap (then the error is thrown as it is). Each retry is recorded with record(); its
+ * `outcome` is filled in when the next attempt ends: 'succeeded', or 'failed: <class>'.
  */
-export async function withProviderRetry(attempt, { canRetry = () => true, record = () => {}, sleep = ms => new Promise(r => setTimeout(r, ms)), delays = RETRY_DELAYS_MS } = {}) {
+export async function withProviderRetry(attempt, { canRetry = () => true, record = () => {}, sleep = ms => new Promise(r => setTimeout(r, ms)), delays = RETRY_DELAYS_MS, now = Date.now } = {}) {
+  let last = null;
   for (let n = 0; ; n++) {
-    try { return await attempt(n); }
-    catch (e) {
+    try {
+      const out = await attempt(n);
+      if (last) last.outcome = 'succeeded';
+      return out;
+    } catch (e) {
+      if (last) last.outcome = `failed: ${errorClass(e) ?? 'error'}`;
       const delayMs = delays[n];
       if (!isRetryable(e) || delayMs === undefined || !canRetry(delayMs)) throw e;
-      record({ retry: n + 1, status: e.status, error: String(e.message ?? '').slice(0, 300), delayMs });
+      last = { retry: n + 1, errorClass: errorClass(e), status: Number.isInteger(e.status) ? e.status : null, error: String(e.message ?? '').slice(0, 300), delayMs, at: new Date(now()).toISOString(), outcome: null };
+      record(last);
       await sleep(delayMs);
     }
   }
@@ -121,9 +141,19 @@ export async function withProviderRetry(attempt, { canRetry = () => true, record
 /** One model API POST: 120 s timeout; a non-2xx answer throws with the provider's message, key redacted. */
 export async function post(fetchImpl, url, headers, body, apiKey) {
   let r;
-  try { r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(120_000) }); }
-  catch (e) { throw new Error(redact(`model API unreachable: ${e.message}`, apiKey)); }
-  const text = await r.text();
+  try { r = await fetchImpl(url, { method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body), signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS) }); }
+  catch (e) {
+    // fetch() rejects before a response: nothing at all was received
+    const cls = isTimeout(e) ? 'timeout-no-response' : 'unreachable';
+    throw Object.assign(new Error(redact(`model API unreachable (${cls}): ${e.message}`, apiKey)), { errorClass: cls });
+  }
+  let text;
+  try { text = await r.text(); }
+  catch (e) {
+    // the status line and headers had arrived: a partial response, never retried
+    if (isTimeout(e)) throw Object.assign(new Error(redact(`model API timeout after a partial response (HTTP ${r.status} received): ${e.message}`, apiKey)), { errorClass: 'timeout-partial-response' });
+    throw Object.assign(new Error(redact(`model API unreachable (response read failed after HTTP ${r.status}): ${e.message}`, apiKey)), { errorClass: 'unreachable' });
+  }
   let json; try { json = JSON.parse(text); } catch { json = null; }
   if (!r.ok) {
     const msg = json?.error?.message ?? text.slice(0, 300);

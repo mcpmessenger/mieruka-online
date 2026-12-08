@@ -16,7 +16,8 @@
  * Tool results longer than MAX_RESULT_CHARS are cut before they reach the model (disclosed on the
  * receipt); the served-token count always covers the full response the stack returned.
  */
-import { callModel, withProviderRetry, isProviderErrorText } from './providers.js';
+import { callModel, withProviderRetry, isProviderErrorText, errorClass } from './providers.js';
+import { countTokens } from '../counter.js';
 
 export const MAX_RESULT_CHARS = 40_000;
 
@@ -53,6 +54,7 @@ export async function runTaskAgent({ session, counter, provider, model, apiKey, 
   const usage = { input: 0, output: 0 };
   const steps = [];
   const retries = [];
+  let providerFailure = null;
   let turns = 0, calls = 0, agentClaim = null, stoppedBy = null, error = null;
   const check = () => {
     const served = counter.getTotals().tokensTotal;
@@ -76,15 +78,27 @@ export async function runTaskAgent({ session, counter, provider, model, apiKey, 
     for (;;) {
       calls += 1;
       const call = calls;
-      const r = await withProviderRetry(async () => {
-        check();   // every attempt, a retry included, is inside the caps
-        turns += 1;
-        return callModelImpl({ provider, model, apiKey, system: systemPrompt(goal, startUrl), messages, tools: TOOLS });
-      }, {
-        canRetry: delayMs => now() - t0 + delayMs < caps.wallClockMs && turns < caps.maxTurns,
-        record: x => retries.push({ call, ...x, at: new Date(now()).toISOString() }),
-        ...(sleep ? { sleep } : {}),
-      });
+      let r;
+      try {
+        r = await withProviderRetry(async () => {
+          check();   // every attempt, a retry included, is inside the caps
+          turns += 1;
+          return callModelImpl({ provider, model, apiKey, system: systemPrompt(goal, startUrl), messages, tools: TOOLS });
+        }, {
+          canRetry: delayMs => now() - t0 + delayMs < caps.wallClockMs && turns < caps.maxTurns,
+          record: x => { retries.push(Object.assign(x, { call })); },   // the same object: its outcome is filled in later
+          now,
+          ...(sleep ? { sleep } : {}),
+        });
+      } catch (e) {
+        // amendment v2 forensics: the call that ended the run on a provider error, what it carried, when, and its retries
+        if (!(e instanceof CapReached) && isProviderErrorText(e?.message)) {
+          const payload = [systemPrompt(goal, startUrl), ...messages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.raw ?? m.content ?? '')))].join('\n');
+          providerFailure = { source: 'agent', call, errorClass: errorClass(e), error: String(e.message).slice(0, 300), payloadTokens: countTokens(payload), payloadChars: payload.length,
+            elapsedMs: now() - t0, attempts: retries.filter(x => x.call === call).length + 1, retries: retries.filter(x => x.call === call) };
+        }
+        throw e;
+      }
       usage.input += r.usage.input; usage.output += r.usage.output;
       messages.push(r.assistant);
       check();
@@ -116,5 +130,5 @@ export async function runTaskAgent({ session, counter, provider, model, apiKey, 
     else if (e?.name === 'TokenCapError') stoppedBy = `token cap (${caps.tokens.toLocaleString('en-US')} tokens)`;
     else error = e.message;
   }
-  return { stoppedBy, agentClaim, turns, modelUsage: usage, steps, error, retries, providerError: !stoppedBy && isProviderErrorText(error) };
+  return { stoppedBy, agentClaim, turns, modelUsage: usage, steps, error, retries, providerError: !stoppedBy && isProviderErrorText(error), providerFailure: !stoppedBy && isProviderErrorText(error) ? providerFailure : null };
 }

@@ -57,7 +57,7 @@ describe('the agent loop', () => {
     const out = await runTaskAgent({ session: session(), counter: createCounter({ cap: null }), provider: 'google', model: 'gemini-3.5-flash', apiKey: KEY, goal: 'g', startUrl: 'https://a.test/', caps: CAPS,
       callModelImpl: async () => { if (++n === 1) throw providerErr(503); return finish; }, now: c.now, sleep: c.sleep });
     expect(out).toMatchObject({ error: null, providerError: false, turns: 2, agentClaim: 'done' });
-    expect(out.retries).toEqual([{ call: 1, retry: 1, status: 503, error: expect.stringMatching(/^model API error 503/), delayMs: 15000, at: expect.any(String) }]);
+    expect(out.retries).toEqual([{ call: 1, retry: 1, errorClass: '503', status: 503, error: expect.stringMatching(/^model API error 503/), delayMs: 15000, at: expect.any(String), outcome: 'succeeded' }]);
   });
   test('retries exhausted: the run ends on the provider error, marked providerError, with 4 retries recorded', async () => {
     const c = clock();
@@ -97,7 +97,7 @@ describe('the record written at run time', () => {
     expect(out.classificationLabel).toBe('No verdict \u2014 provider error');
     expect(out.result.success).toBe(false);
     expect(out.agent.retries).toHaveLength(4);
-    expect(out.agent.retryPolicy).toEqual({ statuses: [429, 503], delaysMs: [15000, 30000, 60000, 120000], amendment: '2026-12-06' });
+    expect(out.agent.retryPolicy).toEqual({ classes: ['429', '503', 'timeout-no-response'], delaysMs: [15000, 30000, 60000, 120000], requestTimeoutMs: 120000, amendments: ['2026-12-06', '2026-12-08'] });
     expect(out.agent.model).toBe('gemini-3.5-flash');
   });
   test('a run that finishes and misses the end-state is a FAIL with no classification', async () => {
@@ -141,8 +141,8 @@ describe('the site: the label comes from the record, never a rewrite', () => {
     const rec = { ...old, classification: 'no-verdict-provider-error', classificationLabel: 'No verdict \u2014 provider error',
       agent: { ...old.agent, retries: [{ call: 1, retry: 1, status: 503, error: 'model API error 503: high demand', delayMs: 15000, at: '2026-12-06T21:00:00.000Z' }], retryPolicy: { statuses: [429, 503], delaysMs: RETRY_DELAYS_MS, amendment: '2026-12-06' } } };
     const html = renderHostedReceipt(rec, 'x');
-    expect(html).toContain('Provider retries (429 and 503 only, same model, inside the run');
-    expect(html).toContain('<td>model call 1</td><td class="num">1</td><td>model API error 503: high demand</td><td class="num">15 s</td>');
+    expect(html).toContain('Provider retries used: 1 (503 \u00d71).');
+    expect(html).toContain('<td>model call 1</td><td class="num">1</td><td><code>503</code></td><td>model API error 503: high demand</td><td class="num">15 s</td>');
   });
   test('a FAIL stays a FAIL: an agent that missed the end-state, a 400, a cap stop', () => {
     const missed = { ...old, status: 'done', agent: { ...old.agent, error: null } };

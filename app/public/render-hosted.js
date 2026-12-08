@@ -65,7 +65,7 @@ function browserUseNote(rec) {
  * Derived from the record itself: the classification a new run records, or, for any receipt, its recorded agent
  * error (the same rule as harness/hosted/providers.js PROVIDER_ERROR_RE). Records are never rewritten.
  */
-export const PROVIDER_ERROR_RE = /^model API (?:error (?:429|500|502|503|504)\b|unreachable\b)/;
+export const PROVIDER_ERROR_RE = /^model API (?:error (?:429|500|502|503|504)\b|unreachable\b|timeout after a partial response\b)/;
 export const NO_VERDICT_LABEL = 'No verdict \u2014 provider error';
 export function isProviderError(rec) {
   if (rec?.classification === 'no-verdict-provider-error') return true;
@@ -75,13 +75,41 @@ export function providerErrorSummary(rec) {
   return `<div class="provider-error-summary" role="note" style="border:1px solid var(--border);border-radius:6px;padding:.5rem .8rem;margin:.5rem 0 1rem">
     <p style="margin:.2rem 0"><strong>${esc(NO_VERDICT_LABEL)}:</strong> ${esc(clipText(rec.agent?.error ?? '', 400))}</p>
     <p class="cell-sub">The model provider failed the run, so it has no verdict: it is not a FAIL, it is left out of pass/fail tallies, and its tokens per correct task stay unset. Served tokens are shown as measured.</p>
+    ${providerFailureTable(rec)}
   </div>`;
+}
+/** A retry's error class: recorded since amendment v2 (2026-12-08); before it, only 429/503 were retried and the status names the class. */
+const retryClass = x => x.errorClass ?? (x.status != null ? String(x.status) : 'unknown');
+const callName = x => (x.actCall ? `act() call ${fmt(x.actCall)}` : `model call ${fmt(x.call)}`);
+/** "N (503 ×2, timeout-no-response ×1)", or "none". */
+export function retriesUsed(rec) {
+  const rs = rec.agent?.retries ?? [];
+  if (!rs.length) return 'none';
+  const by = {};
+  for (const x of rs) by[retryClass(x)] = (by[retryClass(x)] ?? 0) + 1;
+  return `${fmt(rs.length)} (${Object.entries(by).map(([c, n]) => `${c} \u00d7${fmt(n)}`).join(', ')})`;
+}
+/** Amendment v2 forensics of the call that ended a run on a provider error (new records only). */
+function providerFailureTable(rec) {
+  const f = rec.agent?.providerFailure;
+  if (!f) return '';
+  const row = (k, v) => `<tr><td><strong>${k}</strong></td><td>${v}</td></tr>`;
+  const tries = (f.retries ?? []).map(x => `retry ${fmt(x.retry)} after ${fmt(Math.round((x.delayMs ?? 0) / 1000))} s (${esc(retryClass(x))}): ${esc(x.outcome ?? 'not recorded')}`).join('<br>') || 'none';
+  return `<div class="table-wrap"><table class="receipt-table provider-failure"><tbody>
+    ${row('Ending error class', `<code>${esc(f.errorClass ?? 'unknown')}</code>`)}
+    ${row('Ending call', esc(f.actCall ? `act() call ${fmt(f.actCall)}` : `model call ${fmt(f.call)}`))}
+    ${row('That call\u2019s payload', `${fmt(f.payloadTokens)} tokens (${fmt(f.payloadChars)} characters) sent to the model`)}
+    ${row('Elapsed before the failure', `${fmt(f.elapsedMs)} ms`)}
+    ${row('Attempts on that call', `${fmt(f.attempts)}`)}
+    ${row('Retries and outcomes', tries)}
+  </tbody></table></div>`;
 }
 function retriesTable(rec) {
   const rs = rec.agent?.retries ?? [];
   if (!rs.length) return rec.agent?.retryPolicy ? '<p class="note">Provider retries: none.</p>' : '';
-  return `<p class="note">Provider retries (429 and 503 only, same model, inside the run's caps):</p><div class="table-wrap"><table class="receipt-table"><thead><tr><th>Call</th><th class="num">Retry</th><th>Error</th><th class="num">Delay</th><th>At</th></tr></thead><tbody>${
-    rs.map(x => `<tr><td>${x.actCall ? `act() call ${fmt(x.actCall)}` : `model call ${fmt(x.call)}`}</td><td class="num">${fmt(x.retry)}</td><td>${esc(x.error)}</td><td class="num">${fmt(Math.round((x.delayMs ?? 0) / 1000))} s</td><td>${esc(x.at ?? '')}</td></tr>`).join('')}</tbody></table></div>`;
+  const classes = rec.agent?.retryPolicy?.classes ?? (rec.agent?.retryPolicy?.statuses ?? [429, 503]).map(String);
+  return `<p class="note">Provider retries used: ${esc(retriesUsed(rec))}. Retried classes: ${classes.map(c => `<code>${esc(c)}</code>`).join(', ')} only; same model, inside the run's caps.</p><div class="table-wrap"><table class="receipt-table retries"><thead><tr><th>Call</th><th class="num">Retry</th><th>Class</th><th>Error</th><th class="num">Delay</th><th>At</th><th>Outcome</th></tr></thead><tbody>${
+    rs.map(x => `<tr><td>${callName(x)}</td><td class="num">${fmt(x.retry)}</td><td><code>${esc(retryClass(x))}</code></td><td>${esc(x.error)}</td><td class="num">${fmt(Math.round((x.delayMs ?? 0) / 1000))} s</td><td>${esc(x.at ?? '')}</td><td>${esc(x.outcome ?? 'not recorded')}</td></tr>`).join('')}</tbody></table></div>`;
 }
 
 /** Did this run fail (not completed, or completed without a PASS)? A provider-error run did not fail: it has no verdict. */
@@ -92,6 +120,20 @@ export function runFailed(rec) {
   return !(rec.results ?? []).length || (rec.results ?? []).some(r => !r.success);
 }
 
+/** The last stack call that returned without an error (the counter's actions on the result). */
+export function lastCompletedCall(rec) {
+  const acts = (rec.results?.[0]?.actions ?? []).filter(a => !a.isError);
+  const a = acts[acts.length - 1];
+  return a ? `#${a.seq} ${a.tool}` : 'none';
+}
+/** The agent's own last action (not the harness's opening navigate/read), or how it stopped. */
+export function agentFinalAction(rec) {
+  const st = (rec.agent?.steps ?? []).filter(s => s.by !== 'harness');
+  const s = st[st.length - 1];
+  if (!s) return rec.agent?.claim ? `finish: ${clipText(rec.agent.claim, 160)}` : 'none (the agent made no move)';
+  const args = s.args && Object.keys(s.args).length ? ` ${JSON.stringify(s.args)}` : '';
+  return `${s.tool}${args}${s.isError ? ' (error)' : ''}${rec.agent?.claim ? `, then finish: ${clipText(rec.agent.claim, 160)}` : ''}`;
+}
 const clipText = (s, n) => { const t = String(s ?? '').replace(/\s+/g, ' ').trim(); return t.length > n ? `${t.slice(0, n)}…` : t; };
 
 /**
@@ -142,6 +184,9 @@ export function failureSummary(rec) {
       ${rec.task ? `${row('Expected text', code(exp.text))}${row('Expected URL', code(exp.url))}` : row('Expected', 'the scenario\'s scripted checks')}
       ${row('Observed text', esc(observedText))}
       ${row('Observed URL', ev.finalUrl ? `<code>${esc(observedUrl)}</code>` : esc(observedUrl))}
+      ${rec.task ? row('Last completed call', esc(lastCompletedCall(rec))) : ''}
+      ${rec.task ? row('Agent\u2019s final action', esc(agentFinalAction(rec))) : ''}
+      ${rec.agent?.retryPolicy ? row('Provider retries used', esc(retriesUsed(rec))) : ''}
     </tbody></table></div>
   </div>`;
 }
@@ -175,6 +220,7 @@ export function renderHostedReceipt(rec, id) {
       <span><strong>Status:</strong> ${statusLine}</span>
       ${rec.caps?.tokens ? `<span><strong>Caps:</strong> ${fmt(rec.caps.tokens)} tokens${rec.caps.wallClockMs ? `, ${fmt(Math.round(rec.caps.wallClockMs / 60000))} min` : ''}${rec.caps.maxTurns ? `, ${fmt(rec.caps.maxTurns)} model calls` : ''} <span class="cell-sub">${esc(CAP_NOTE)}</span></span>` : ''}
       <span><strong>Verdict:</strong> ${verdict}</span>
+      ${rec.agent?.retryPolicy ? `<span><strong>Provider retries:</strong> ${esc(retriesUsed(rec))}</span>` : ''}
     </div>
     ${s ? `<div class="table-wrap"><table class="receipt-table"><thead><tr><th>Stack</th><th class="num">Served tokens</th><th class="num">Latency</th><th>Result</th></tr></thead><tbody><tr>
       <td><strong>${esc(stackLabel(s.stack))}</strong></td><td class="num">${s.status === 'INVALID' ? 'not scored' : fmt(s.tokensTotal)}</td><td class="num">${fmt(s.latencyMs)} ms</td>

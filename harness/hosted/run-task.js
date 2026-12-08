@@ -15,7 +15,7 @@ import { connectStack } from '../registry/connect.js';
 import { createVerbSession } from '../registry/verbs.js';
 import { runTaskAgent, MAX_RESULT_CHARS } from './agent.js';
 import { verifyEndState } from './verify-task.js';
-import { redact, isProviderErrorText, NO_VERDICT, NO_VERDICT_LABEL, RETRY_DELAYS_MS, RETRY_STATUSES } from './providers.js';
+import { redact, isProviderErrorText, NO_VERDICT, NO_VERDICT_LABEL, RETRY_DELAYS_MS, RETRY_CLASSES, REQUEST_TIMEOUT_MS } from './providers.js';
 import { VERIFY_METHOD, VERIFY_METHOD_ID, readGlazyrPageState, readPlaywrightPageState, readPuppeteerPageState } from './page-state.js';
 
 export const TASK_STACKS = ['playwright', 'glazyr', 'axtree', 'cdp', 'browser-use', 'stagehand'];
@@ -106,7 +106,9 @@ export async function runTask(job, apiKey, opts = {}) {
     result,
     task: { url: job.url, goal: job.goal, expected: job.expected },
     agent: { provider: job.provider, model: job.model, turns: agent?.turns ?? 0, modelUsage: agent?.modelUsage ?? { input: 0, output: 0 }, claim: agent?.agentClaim ?? null, steps: agent?.steps ?? [], error: agent?.error ?? setupError ?? null, resultCharLimit: MAX_RESULT_CHARS,
-      retries: [...(agent?.retries ?? []), ...(stagehand?.actRetries ?? [])], retryPolicy: { statuses: RETRY_STATUSES, delaysMs: RETRY_DELAYS_MS, amendment: '2026-12-06' } },
+      retries: [...(agent?.retries ?? []), ...(stagehand?.actRetries ?? [])],
+      retryPolicy: { classes: RETRY_CLASSES, delaysMs: RETRY_DELAYS_MS, requestTimeoutMs: REQUEST_TIMEOUT_MS, amendments: ['2026-12-06', '2026-12-08'] },
+      ...(providerError ? { providerFailure: agent?.providerFailure ?? (stagehand?.providerFailure ? { ...stagehand.providerFailure, elapsedMs: stagehand.providerFailure.atMs - startedMs } : null) } : {}) },
     ...(providerError ? { classification: NO_VERDICT, classificationLabel: NO_VERDICT_LABEL } : {}),
     verifier: { ...verdict, methodId: VERIFY_METHOD_ID, method: VERIFY_METHOD, verificationReadTokens: verification.getTotals().tokensTotal, ...(pageStateError ? { pageStateError } : {}) },
     stoppedBy,

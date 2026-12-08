@@ -20,7 +20,8 @@
 import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { MODELS, post, withProviderRetry } from './providers.js';
+import { MODELS, post, withProviderRetry, errorClass, isProviderErrorText } from './providers.js';
+import { countTokens } from '../counter.js';
 
 export const STACK_ID = 'stagehand';
 export const STAGEHAND_DIR = process.env.MIERUKA_STAGEHAND_DIR ?? '/opt/mieruka/stagehand';
@@ -115,11 +116,23 @@ export function clientModel({ provider, model, apiKey, counter, usage, caps, age
       const body = geminiRequest(params, spec);
       const call = usage.calls + 1;
       // provider retry (amendment 2026-12-06): 429/503 only, same model, never past the run's wall clock
-      const j = await withProviderRetry(() => post(fetchImpl, url, { 'x-goog-api-key': apiKey }, body, apiKey), {
-        canRetry: delayMs => now() + delayMs < deadline,
-        record: x => (usage.retries ??= []).push({ actCall: call, ...x, at: new Date(now()).toISOString() }),
-        ...(sleep ? { sleep } : {}),
-      });
+      let j;
+      try {
+        j = await withProviderRetry(() => post(fetchImpl, url, { 'x-goog-api-key': apiKey }, body, apiKey), {
+          canRetry: delayMs => now() + delayMs < deadline,
+          record: x => { (usage.retries ??= []).push(Object.assign(x, { actCall: call })); },   // the same object: its outcome is filled in later
+          now,
+          ...(sleep ? { sleep } : {}),
+        });
+      } catch (e) {
+        // amendment v2 forensics for an act() call that ended on a provider error
+        if (isProviderErrorText(e?.message)) {
+          const mine = (usage.retries ?? []).filter(x => x.actCall === call);
+          usage.providerFailure = { source: 'stagehand act()', actCall: call, errorClass: errorClass(e), error: String(e.message).slice(0, 300), payloadTokens: countTokens(prompt), payloadChars: prompt.length,
+            atMs: now(), attempts: mine.length + 1, retries: mine };
+        }
+        throw e;
+      }
       const out = stagehandResult(j, params);
       usage.input += out.usage.inputTokens; usage.output += out.usage.outputTokens; usage.calls++;
       return out;
@@ -195,5 +208,5 @@ export async function runStagehandSession({ job, apiKey, counter, run, agentUsag
     await browser.close().catch(() => {});
   }
   return { adapter: 'harness/hosted/stagehand.js', package: '@browserbasehq/stagehand', version, actModelUsage: { input: usage.input, output: usage.output }, actModelCalls: usage.calls,
-    images: { count: usage.images, bytes: usage.imageBytes }, actRetries: usage.retries, actNote: ACT_NOTE };
+    images: { count: usage.images, bytes: usage.imageBytes }, actRetries: usage.retries, providerFailure: usage.providerFailure ?? null, actNote: ACT_NOTE };
 }
