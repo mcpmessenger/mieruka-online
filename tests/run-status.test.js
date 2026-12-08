@@ -674,6 +674,30 @@ describe('daily run cap: 50 per hashed IP per day', () => {
     expect(walk(byId.queued, 'run-limit').innerHTML).toContain('Stopped by the per-visitor daily run cap (50 runs per day)');
   });
 
+  test('amendment 2026-12-06: a provider-error run (no verdict) is left out of the /run comparison strip', async () => {
+    const pe = { kind: 'task', status: 'failed', stoppedBy: null, stack: 'playwright', task: { url: 'u', goal: 'g', expected: { text: 't' } },
+      agent: { provider: 'google', model: 'gemini-3.5-flash', turns: 1, modelUsage: { input: 0, output: 0 }, error: 'model API error 503: This model is currently experiencing high demand.' },
+      verifier: { verdict: 'FAIL', reason: 'r', methodId: 'page-state/v2', evidence: { finalUrl: 'u', checks: [] } },
+      receipt: { winner: 'none', stacks: [{ stack: 'playwright', tokensTotal: 9000, latencyMs: 1, success: false, tokensPerCorrectTask: null }] }, results: [{ stack: 'playwright', success: false, tokensTotal: 9000 }] };
+    const r = resultSummary(pe, 'p1234567');
+    expect(r).toMatchObject({ verdict: 'No verdict \u2014 provider error', providerError: true, failed: false, servedTokens: 9000 });
+    const fetchImpl = async (url, init) => {
+      if (url === '/api/jobs' && init?.method === 'POST') return { status: 202, ok: true, json: async () => ({ queued: [{ jobId: 'aaaaaaaa-0000-4000-8000-000000000401', stack: 'glazyr', receiptUrl: '/receipts/aaaaaaaa-0000-4000-8000-000000000401' }, { jobId: 'aaaaaaaa-0000-4000-8000-000000000402', stack: 'playwright', receiptUrl: '/receipts/aaaaaaaa-0000-4000-8000-000000000402' }] }) };
+      if (url === '/api/quota') return { ok: false, status: 404, json: async () => ({}) };
+      const id = url.split('/')[3];
+      if (url.endsWith('/result')) return { ok: true, status: 200, json: async () => (id.endsWith('402') ? resultSummary(pe, id) : { id, final: true, verdict: 'PASS', stack: 'glazyr', servedTokens: 695, failed: false, failureHtml: '' }) };
+      return { ok: true, status: 200, json: async () => ({ status: 'done' }) };
+    };
+    const a = runPageScript({ storage: new Map(), fetchImpl });
+    const { byId } = a.dom;
+    byId.url.value = 'u'; byId.goal.value = 'g'; byId.etext.value = 't'; byId.key.value = KEY;
+    a.fire(byId.task, 'submit');
+    for (let i = 0; i < 6; i++) await flush();
+    for (let k = 0; k < 2; k++) { const t = a.timers.shift(); if (t) t(); for (let i = 0; i < 6; i++) await flush(); }
+    const walk = (n, cls) => { for (const c of n.children ?? []) { if (c.className === cls) return c; const x = walk(c, cls); if (x) return x; } return null; };
+    expect(walk(byId.queued, 'compare-strip')).toBeNull();
+  });
+
   test('the cap is 50 everywhere it is set or stated; the other guardrails are unchanged', async () => {
     const { DEFAULT_DAILY_CAP } = await import('../infra/api/intake.mjs');
     const { RUNS_PER_DAY } = await import('../app/public/render-hosted.js');

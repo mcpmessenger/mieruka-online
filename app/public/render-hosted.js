@@ -463,8 +463,8 @@ export function renderRunPage() {
       }
       // two or more stacks on one submission: served tokens side by side, lowest first, ratio vs the highest
       function strip(sub) {
-        // limit-stopped runs are not measurements: they never enter the comparison
-        var runs = sub.runs.filter(function (r) { return !(r.result && r.result.limitStopped); });
+        // limit-stopped and provider-error runs have no verdict: they never enter the comparison
+        var runs = sub.runs.filter(function (r) { return !(r.result && (r.result.limitStopped || r.result.providerError)); });
         var done = runs.filter(function (r) { return r.result && r.result.final && typeof r.result.servedTokens === 'number'; });
         if (runs.length < 2 || done.length < 2 || done.length !== runs.length) return null;
         done = done.slice().sort(function (x, y) { return x.result.servedTokens - y.result.servedTokens; });
