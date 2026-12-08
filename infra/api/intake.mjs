@@ -27,7 +27,7 @@ export const BROWSER_USE_LISTED = true;
 export const UNLISTED_PROBLEM = 'browser-use is not available yet (its runner image has not passed acceptance)';
 /** Stacks not yet offered to visitors (their runner image has not passed acceptance): an operator launch is accepted.
  *  Keep equal to app/public/data.js UNLISTED_STACKS. */
-export const UNLISTED_STACKS = ['stagehand'];
+export const UNLISTED_STACKS = [];   // Stagehand passed acceptance 2026-12-08 (receipt 1cd9f460)
 export const unlistedProblem = s => `${s} is not available yet (its runner image has not passed acceptance)`;
 /** Stacks that run on some providers only (the Stagehand stack's client-side model hook is implemented for Gemini). */
 export const STACK_PROVIDERS = { stagehand: ['google'] };

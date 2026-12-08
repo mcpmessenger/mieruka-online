@@ -20,7 +20,7 @@ import crypto from 'crypto';
 export const BROWSER_USE_LISTED = true;
 export const STACK_LABELS = { glazyr: 'Glazyr MCP', playwright: 'Playwright MCP', cdp: 'raw CDP', axtree: 'AX Tree', 'browser-use': 'Browser Use', stagehand: 'Stagehand' };
 /** Stacks not yet offered on /run (their runner image has not passed acceptance; infra/api/intake.mjs UNLISTED_STACKS). */
-export const UNLISTED_STACKS = ['stagehand'];
+export const UNLISTED_STACKS = [];   // Stagehand passed acceptance 2026-12-08 (receipt 1cd9f460)
 export const CORE_STACKS = ['glazyr', 'playwright', 'cdp'];
 export const SCENARIO_ORDER = ['s1', 's2', 's3', 's4'];
 export const stackLabel = id => STACK_LABELS[id] ?? id;
