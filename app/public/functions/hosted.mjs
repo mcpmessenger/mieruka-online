@@ -65,7 +65,16 @@ export function createHostedHandler({ fetchImpl = globalThis.fetch } = {}) {
     if (params.get('page') === 'agent-suite') {
       // every figure from the receipts themselves; an unreadable receipt leaves its cell out
       const ids = [...new Set(AGENT_SUITE_INDEX.cells.map(c => c.receiptId).filter(x => ID_RE.test(x)))];
-      const got = await Promise.all(ids.map(x => getJson(`/receipts/${x}`, fetchImpl).then(r => [x, r.ok ? r.body : null]).catch(() => [x, null])));
+      // at most 3 reads at once (the intake runs at most 5 at once); a throttled or failed read is retried twice
+      const one = async x => {
+        for (let i = 0; i < 3; i++) {
+          try { const r = await getJson(`/receipts/${x}`, fetchImpl); if (r.ok) return [x, r.body]; if (r.status === 404) return [x, null]; } catch { /* retried */ }
+          await new Promise(ok => setTimeout(ok, 400 * (i + 1)));
+        }
+        return [x, null];
+      };
+      const got = [];
+      for (let i = 0; i < ids.length; i += 3) got.push(...await Promise.all(ids.slice(i, i + 3).map(one)));
       return html(res, 200, renderAgentSuite(AGENT_SUITE_INDEX, Object.fromEntries(got)));
     }
     try {
