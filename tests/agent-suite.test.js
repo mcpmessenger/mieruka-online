@@ -155,7 +155,7 @@ describe('the /agent-suite table', () => {
     const fail = rec({ stack: 'axtree', verifier: { verdict: 'FAIL', reason: 'r', evidence: { checks: [] } }, results: [{ success: false, tokensTotal: 70 }], receipt: { stacks: [{ stack: 'axtree', tokensTotal: 70, latencyMs: 1, success: false }] } });
     const html = renderAgentSuite({ suite: 'agent-suite-v1', cells: [
       { stack: 'glazyr', task: 'A1', receiptId: 'g' }, { stack: 'playwright', task: 'A1', receiptId: 'p' }, { stack: 'axtree', task: 'A1', receiptId: 'x' }, { stack: 'cdp', task: 'A1', receiptId: 'gone' }] }, { g: rec(), p: pe, x: fail, gone: null });
-    expect(html).toContain('<strong>1 of 2</strong> passed<span class="cell-sub">1 with no verdict (provider error), not counted</span>');
+    expect(html).toContain('<strong>1 of 2</strong> passed<span class="cell-sub">1 with no verdict (provider error or key rejected), not counted</span>');
     expect(html).toContain('No verdict \u2014 provider error');
     expect(html).toContain('tokens per correct task unset (no verdict)');
     expect(html).not.toContain('raw CDP');
