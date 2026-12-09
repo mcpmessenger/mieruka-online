@@ -113,6 +113,17 @@ export const REQUEST_TIMEOUT_MS = 120_000;
 export const errorClass = e => e?.errorClass ?? (Number.isInteger(e?.status) ? String(e.status) : null);
 export const isProviderErrorText = text => PROVIDER_ERROR_RE.test(String(text ?? ''));
 export const isRetryable = e => RETRY_CLASSES.includes(errorClass(e));
+/**
+ * Recorded error text (ruling 2026-12-09, receipt fidelity only): an error that carries quota text is kept whole, so its
+ * quota metric and quota id survive into the receipt; any other error is cut to 300 characters as before.
+ */
+export const QUOTA_TEXT_RE = /quota/i;
+export const recordedError = msg => { const s = String(msg ?? ''); return QUOTA_TEXT_RE.test(s) ? s.slice(0, 8000) : s.slice(0, 300); };
+/** Gemini's QuotaFailure details (error.details[].violations[]) as text: the metric and the quota id of each. */
+export function quotaViolationsText(json) {
+  const v = (json?.error?.details ?? []).flatMap(d => Array.isArray(d?.violations) ? d.violations : []).filter(x => x && (x.quotaMetric || x.quotaId));
+  return v.length ? ` [quota violations: ${v.map(x => `metric=${x.quotaMetric ?? 'unknown'} id=${x.quotaId ?? 'unknown'}`).join('; ')}]` : '';
+}
 const isTimeout = e => e?.name === 'TimeoutError' || (e?.name === 'AbortError' && /timeout/i.test(String(e?.message ?? '')));
 
 /**
@@ -131,7 +142,7 @@ export async function withProviderRetry(attempt, { canRetry = () => true, record
       if (last) last.outcome = `failed: ${errorClass(e) ?? 'error'}`;
       const delayMs = delays[n];
       if (!isRetryable(e) || delayMs === undefined || !canRetry(delayMs)) throw e;
-      last = { retry: n + 1, errorClass: errorClass(e), status: Number.isInteger(e.status) ? e.status : null, error: String(e.message ?? '').slice(0, 300), delayMs, at: new Date(now()).toISOString(), outcome: null };
+      last = { retry: n + 1, errorClass: errorClass(e), status: Number.isInteger(e.status) ? e.status : null, error: recordedError(e.message), delayMs, at: new Date(now()).toISOString(), outcome: null };
       record(last);
       await sleep(delayMs);
     }
@@ -156,7 +167,7 @@ export async function post(fetchImpl, url, headers, body, apiKey) {
   }
   let json; try { json = JSON.parse(text); } catch { json = null; }
   if (!r.ok) {
-    const msg = json?.error?.message ?? text.slice(0, 300);
+    const msg = (json?.error?.message ?? text.slice(0, 300)) + quotaViolationsText(json);
     throw Object.assign(new Error(redact(`model API error ${r.status}: ${msg}`, apiKey)), { status: r.status });
   }
   return json;

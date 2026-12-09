@@ -16,7 +16,7 @@
  * Tool results longer than MAX_RESULT_CHARS are cut before they reach the model (disclosed on the
  * receipt); the served-token count always covers the full response the stack returned.
  */
-import { callModel, withProviderRetry, isProviderErrorText, errorClass } from './providers.js';
+import { callModel, withProviderRetry, isProviderErrorText, errorClass, recordedError } from './providers.js';
 import { countTokens } from '../counter.js';
 
 export const MAX_RESULT_CHARS = 40_000;
@@ -94,7 +94,7 @@ export async function runTaskAgent({ session, counter, provider, model, apiKey, 
         // amendment v2 forensics: the call that ended the run on a provider error, what it carried, when, and its retries
         if (!(e instanceof CapReached) && isProviderErrorText(e?.message)) {
           const payload = [systemPrompt(goal, startUrl), ...messages.map(m => (typeof m.content === 'string' ? m.content : JSON.stringify(m.raw ?? m.content ?? '')))].join('\n');
-          providerFailure = { source: 'agent', call, errorClass: errorClass(e), error: String(e.message).slice(0, 300), payloadTokens: countTokens(payload), payloadChars: payload.length,
+          providerFailure = { source: 'agent', call, errorClass: errorClass(e), error: recordedError(e.message), payloadTokens: countTokens(payload), payloadChars: payload.length,
             elapsedMs: now() - t0, attempts: retries.filter(x => x.call === call).length + 1, retries: retries.filter(x => x.call === call) };
         }
         throw e;

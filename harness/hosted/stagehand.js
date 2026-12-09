@@ -20,7 +20,7 @@
 import fs from 'fs';
 import path from 'path';
 import { pathToFileURL } from 'url';
-import { MODELS, post, withProviderRetry, errorClass, isProviderErrorText } from './providers.js';
+import { MODELS, post, withProviderRetry, errorClass, isProviderErrorText, recordedError } from './providers.js';
 import { countTokens } from '../counter.js';
 
 export const STACK_ID = 'stagehand';
@@ -128,7 +128,7 @@ export function clientModel({ provider, model, apiKey, counter, usage, caps, age
         // amendment v2 forensics for an act() call that ended on a provider error
         if (isProviderErrorText(e?.message)) {
           const mine = (usage.retries ?? []).filter(x => x.actCall === call);
-          usage.providerFailure = { source: 'stagehand act()', actCall: call, errorClass: errorClass(e), error: String(e.message).slice(0, 300), payloadTokens: countTokens(prompt), payloadChars: prompt.length,
+          usage.providerFailure = { source: 'stagehand act()', actCall: call, errorClass: errorClass(e), error: recordedError(e.message), payloadTokens: countTokens(prompt), payloadChars: prompt.length,
             atMs: now(), attempts: mine.length + 1, retries: mine };
         }
         throw e;
