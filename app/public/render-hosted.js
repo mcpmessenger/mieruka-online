@@ -81,8 +81,36 @@ export const KEY_REJECTED_LABEL = 'No verdict \u2014 key rejected';
 export function isKeyRejected(rec) {
   return !rec?.stoppedBy && rec?.status !== 'invalid' && !isLimitStopped(rec) && KEY_REJECTED_RE.test(String(rec?.agent?.error ?? ''));
 }
+/**
+ * The key tier, only as the record shows it: a recorded 429 that names a free-tier quota proves free tier; an operator
+ * key label ('paid', 'free-1', 'free-2') is shown as a label, never as the tier. Nothing else is claimed.
+ */
+export const FREE_TIER_QUOTA_RE = /FreeTier|generate_content_free_tier_requests/;
+export function keyTierText(rec) {
+  if (FREE_TIER_QUOTA_RE.test(JSON.stringify(rec?.agent ?? {}))) return 'free-tier quota (named by a recorded 429)';
+  if (rec?.keyLabel) return `operator label "${rec.keyLabel}" (not evidence of the tier)`;
+  return null;
+}
+/**
+ * Cannot attempt (ruling 2026-12-09): a cap stop with zero model calls. The agent never acted, so it is not a FAIL;
+ * the reason is drawn from the record (which cap). Display-only, derived from the record; records are never rewritten.
+ */
+export function modelCallsOf(rec) {
+  return (rec?.agent?.turns ?? 0) + (rec?.stagehand?.actModelCalls ?? 0) + (rec?.browserUse?.modelCalls?.length ?? 0);
+}
+export function cannotAttemptReason(rec) {
+  // zero model calls must be shown by the record itself (a recorded call count), not inferred from a missing field
+  if (!rec?.stoppedBy || isLimitStopped(rec) || !Number.isInteger(rec?.agent?.turns) || modelCallsOf(rec) > 0) return null;
+  const cap = String(rec.stoppedBy);
+  if (/^token cap\b/.test(cap)) return 'the page read exceeds the token cap before the first model call';
+  if (/^wall-clock cap\b/.test(cap)) return 'the wall-clock cap was reached before the first model call';
+  return `the ${cap} was reached before the first model call`;
+}
 /** A run with no verdict, and why: { label, kind, errorName, explain }, or null for a scored run. */
 export function noVerdictOf(rec) {
+  const ca = cannotAttemptReason(rec);
+  if (ca) return { label: `Cannot attempt \u2014 ${ca}.`, kind: 'cap stop before the first model call', errorName: 'Run error', statusText: `stopped by the ${rec.stoppedBy} before the first model call (cannot attempt)`,
+    explain: `Stopped by the ${rec.stoppedBy} with zero model calls: the agent never acted, so this is not a FAIL. It is left out of pass/fail tallies, and its tokens per correct task stay unset. Served tokens are shown as measured.` };
   if (isProviderError(rec)) return { label: NO_VERDICT_LABEL, kind: 'provider error', errorName: 'Provider error',
     explain: 'The model provider failed the run, so it has no verdict: it is not a FAIL, it is left out of pass/fail tallies, and its tokens per correct task stay unset. Served tokens are shown as measured.' };
   if (isKeyRejected(rec)) return { label: KEY_REJECTED_LABEL, kind: 'rejected model key', errorName: 'Key rejected',
@@ -235,7 +263,7 @@ export function renderHostedReceipt(rec, id) {
   const result = rec.results?.[0];
   const v = rec.verifier;
   const nv = noVerdictOf(rec), pe = !!nv;
-  const statusLine = pe ? `ended on a ${esc(nv.kind)} (no verdict)` : `${esc(STATUS[rec.status] ?? rec.status)}${rec.stoppedBy ? ` (${esc(rec.stoppedBy)})` : ''}`;
+  const statusLine = pe ? esc(nv.statusText ?? `ended on a ${nv.kind} (no verdict)`) : `${esc(STATUS[rec.status] ?? rec.status)}${rec.stoppedBy ? ` (${esc(rec.stoppedBy)})` : ''}`;
   const verdict = pe ? `<span class="muted">${esc(nv.label)}</span>` : isLimitStopped(rec) ? '<span class="muted">LIMIT-STOPPED (not scored)</span>' : rec.status === 'invalid' ? '<span class="fail">INVALID</span>' : v ? `<span class="${v.verdict === 'PASS' ? 'pass' : 'fail'}">${esc(v.verdict)}</span>` : '<span class="muted">none</span>';
   const evidence = v?.evidence?.checks?.length ? `<ul>${v.evidence.checks.map(c => c.kind === 'field' || c.kind === 'paragraph' ? suiteCheckItem(c, v.evidence) : `<li>${esc(c.kind === 'text' ? `text "${c.expected}"` : `URL ${c.expected}`)}: ${c.found ? '<span class="pass">found</span>' : '<span class="fail">not found</span>'}${c.kind === 'url' ? ` (final URL ${esc(c.actual ?? 'unknown')})` : ''}${c.excerpt ? `<span class="cell-sub">…${esc(c.excerpt)}…</span>` : ''}</li>`).join('')}</ul>` : '';
   const task = rec.task ? `<h2>Task</h2><div class="table-wrap"><table class="receipt-table"><tbody>
@@ -255,7 +283,7 @@ export function renderHostedReceipt(rec, id) {
       <span><strong>Receipt:</strong> <code>${esc(id)}</code></span>
       <span><strong>Kind:</strong> ${esc(rec.kind)}${rec.edition ? ` (edition ${esc(rec.edition)})` : ''}</span>
       ${rec.suite ? `<span><strong>Suite:</strong> ${esc(rec.suite.id)} task ${esc(rec.suite.task)} (${esc(rec.suite.name)}, agent version of ${esc(rec.suite.scenarioOf)}; verifier <code>${esc(rec.suite.verifier)}</code>) <a href="/agent-suite">agent-suite table</a></span>` : ''}
-      ${rec.keyLabel ? `<span><strong>Model key:</strong> ${esc(rec.keyLabel === 'paid' ? 'paid-tier Gemini key (label only)' : `free-tier Gemini key ${rec.keyLabel.slice(-1)} (label only)`)}</span>` : ''}
+      ${keyTierText(rec) ? `<span><strong>Model key:</strong> ${esc(keyTierText(rec))}</span>` : ''}
       <span><strong>Stack:</strong> ${esc(stackLabel(s?.stack ?? rec.stack ?? ''))}</span>
       <span><strong>Status:</strong> ${statusLine}</span>
       ${rec.caps?.tokens ? `<span><strong>Caps:</strong> ${fmt(rec.caps.tokens)} tokens${rec.caps.wallClockMs ? `, ${fmt(Math.round(rec.caps.wallClockMs / 60000))} min` : ''}${rec.caps.maxTurns ? `, ${fmt(rec.caps.maxTurns)} model calls` : ''} <span class="cell-sub">${esc(CAP_NOTE)}</span></span>` : ''}
@@ -364,11 +392,11 @@ export function renderAgentSuite(index, receipts) {
     return `<td><span class="${cls}"><strong>${esc(s.verdict)}</strong></span>${rec.stoppedBy ? `<span class="cell-sub">${esc(rec.stoppedBy)}</span>` : ''}
       <span class="cell-sub">served ${s.servedTokens == null ? '\u2014' : fmt(s.servedTokens)} tokens; tokens per correct task ${pe ? 'unset (no verdict)' : perCorrect}</span>
       <span class="cell-sub">model ${s.modelTokens ? `${fmt(s.modelTokens.input)} in / ${fmt(s.modelTokens.output)} out` : '\u2014'}; ${s.durationMs == null ? '\u2014' : `${fmt(s.durationMs)} ms`}</span>
-      <span class="cell-sub">retries: ${esc(retriesUsed(rec))}${rec.keyLabel ? `; key: ${esc(rec.keyLabel)}` : ''}</span>
+      <span class="cell-sub">retries: ${esc(retriesUsed(rec))}${keyTierText(rec) ? `; key: ${esc(keyTierText(rec))}` : ''}</span>
       <span class="cell-sub"><a href="/receipts/${esc(c.receiptId)}"><code>${esc(c.receiptId.slice(0, 8))}</code></a></span></td>`;
   };
   const rows = stacks.map(st => `<tr><td><strong>${esc(stackLabel(st))}</strong></td>${tasks.map(t => cellHtml(st, t)).join('')}<td class="muted">${esc(S3_CANNOT)}</td></tr>`).join('');
-  const tally = tasks.map(t => `<td><strong>${fmt(sums[t].pass)} of ${fmt(sums[t].scored)}</strong> passed<span class="cell-sub">${fmt(sums[t].noVerdict)} with no verdict (provider error or key rejected), not counted</span></td>`).join('');
+  const tally = tasks.map(t => `<td><strong>${fmt(sums[t].pass)} of ${fmt(sums[t].scored)}</strong> passed<span class="cell-sub">${fmt(sums[t].noVerdict)} not scored (no verdict, or cannot attempt), not counted</span></td>`).join('');
   const any = rows.length > 0;
   return layout('Agent suite', `
     <p class="muted"><a href="/hosted">&larr; Hosted runs</a></p>

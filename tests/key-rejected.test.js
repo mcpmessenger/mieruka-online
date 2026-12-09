@@ -41,7 +41,7 @@ describe('No verdict \u2014 key rejected', () => {
   test('the /run result and the suite table count it as no verdict, never as a FAIL', () => {
     expect(resultSummary(rejected(), 'x')).toMatchObject({ verdict: 'No verdict \u2014 key rejected', keyRejected: true, providerError: false, noVerdict: true, failed: false, servedTokens: 457 });
     const html = renderAgentSuite({ suite: 'agent-suite-v1', cells: [{ stack: 'glazyr', task: 'A1', receiptId: 'k1' }] }, { k1: rejected() });
-    expect(html).toContain('<strong>0 of 0</strong> passed<span class="cell-sub">1 with no verdict (provider error or key rejected), not counted</span>');
+    expect(html).toContain('<strong>0 of 0</strong> passed<span class="cell-sub">1 not scored (no verdict, or cannot attempt), not counted</span>');
     expect(html).toContain('tokens per correct task unset (no verdict)');
   });
 });

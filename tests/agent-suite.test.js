@@ -155,7 +155,7 @@ describe('the /agent-suite table', () => {
     const fail = rec({ stack: 'axtree', verifier: { verdict: 'FAIL', reason: 'r', evidence: { checks: [] } }, results: [{ success: false, tokensTotal: 70 }], receipt: { stacks: [{ stack: 'axtree', tokensTotal: 70, latencyMs: 1, success: false }] } });
     const html = renderAgentSuite({ suite: 'agent-suite-v1', cells: [
       { stack: 'glazyr', task: 'A1', receiptId: 'g' }, { stack: 'playwright', task: 'A1', receiptId: 'p' }, { stack: 'axtree', task: 'A1', receiptId: 'x' }, { stack: 'cdp', task: 'A1', receiptId: 'gone' }] }, { g: rec(), p: pe, x: fail, gone: null });
-    expect(html).toContain('<strong>1 of 2</strong> passed<span class="cell-sub">1 with no verdict (provider error or key rejected), not counted</span>');
+    expect(html).toContain('<strong>1 of 2</strong> passed<span class="cell-sub">1 not scored (no verdict, or cannot attempt), not counted</span>');
     expect(html).toContain('No verdict \u2014 provider error');
     expect(html).toContain('tokens per correct task unset (no verdict)');
     expect(html).not.toContain('raw CDP');
@@ -165,7 +165,7 @@ describe('the /agent-suite table', () => {
     const r = rec({ verifier: { ...v, methodId: 'httpbin-echo/v1' }, results: [{ success: false, tokensTotal: 9, actions: [] }], suite: { id: 'agent-suite-v1', task: 'A1', name: 'Agent form submit', scenarioOf: 'S1', verifier: 'httpbin-echo/v1' } });
     const html = renderHostedReceipt(r, 'r1');
     expect(html).toContain('<strong>Suite:</strong> agent-suite-v1 task A1 (Agent form submit, agent version of S1; verifier <code>httpbin-echo/v1</code>)');
-    expect(html).toContain('<strong>Model key:</strong> paid-tier Gemini key (label only)');
+    expect(html).toContain('<strong>Model key:</strong> operator label &quot;paid&quot; (not evidence of the tier)');
     expect(html).toContain('field <code>size</code>: expected <code>&quot;medium&quot;</code>, observed <code>&quot;large&quot;</code>: <span class="fail">not found</span>');
     expect(failureSummary(r)).toContain('<td><strong>Field size</strong></td><td>expected <code>&quot;medium&quot;</code>, observed <code>&quot;large&quot;</code></td>');
   });
