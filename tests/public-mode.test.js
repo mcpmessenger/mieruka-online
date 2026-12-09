@@ -133,7 +133,10 @@ describe('receipts', () => {
 describe('no run capability exists in the public build', () => {
   test('the output is static HTML and CSS only', () => {
     const files = walk(out);
-    for (const f of files) expect(['.html', '.css']).toContain(path.extname(f));
+    // static HTML and CSS only, plus exactly the three plain-text discovery files at the root (directive 2026-12-09)
+    const DISCOVERY = ['robots.txt', 'sitemap.xml', 'llms.txt'];
+    for (const f of files) if (!DISCOVERY.includes(f)) expect(['.html', '.css']).toContain(path.extname(f));
+    for (const f of DISCOVERY) expect(files).toContain(f);
     expect(files.some(f => /(^|[\\/])api([\\/]|$)/.test(f))).toBe(false);
   });
   test('only the Run a task page takes input; no other page has a form, a script or an API reference', () => {
@@ -199,7 +202,8 @@ describe('no run capability exists in the public build', () => {
     const dir = path.join(tmp('mieruka-vercel-'), 'output');
     writeVercelOutput({ outDir: out, files: result.files, vercelDir: dir });
     expect(JSON.parse(fs.readFileSync(path.join(dir, 'config.json'), 'utf8')).version).toBe(3);
-    for (const f of walk(path.join(dir, 'static'))) expect(['.html', '.css']).toContain(path.extname(f));
+    // walk() gives paths relative to static/: the three discovery files sit at its root, as bare names
+    for (const f of walk(path.join(dir, 'static'))) if (!['robots.txt', 'sitemap.xml', 'llms.txt'].includes(f)) expect(['.html', '.css']).toContain(path.extname(f));
     const fns = walk(path.join(dir, 'functions')).map(f => f.split(path.sep)).filter(p => p.at(-1) === '.vc-config.json').map(p => p.slice(0, -1).join('/'));
     expect(fns.sort()).toEqual(['api/proxy.func', 'hosted.func']);
     const proxy = fs.readFileSync(path.join(dir, 'functions', 'api', 'proxy.func', 'index.mjs'), 'utf8');

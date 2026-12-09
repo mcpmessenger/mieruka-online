@@ -21,6 +21,8 @@ import { fileURLToPath } from 'url';
 import { loadPublicData } from './data.js';
 import { renderHome, renderDashboard, renderReceiptsIndex, renderReceipt, renderNotFound, renderPrivacy, PUBLIC_CSS } from './render.js';
 import { renderRunPage, renderEditionPage } from './render-hosted.js';
+import { renderRobots, renderSitemap, renderLlms } from './discover.js';
+import { AGENT_SUITE_INDEX } from './agent-suite-index.js';
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
 const ROOT = path.resolve(HERE, '..', '..');
@@ -67,6 +69,13 @@ export function build({ stateDir = DEFAULT_STATE_DIR, outDir = DEFAULT_OUT_DIR, 
       write(path.join('editions', f.replace(/\.json$/, '.html')), renderEditionPage(JSON.parse(fs.readFileSync(path.join(edDir, f), 'utf8'))));
     }
   }
+  // agent discoverability (directive 2026-12-09): the pages written above at their clean URLs, plus the dynamic public
+  // routes (the hosted runs index, the agent suite and the receipts that back its scoreboard)
+  const pagePaths = files.filter(f => f.endsWith('.html')).map(f => (f === 'index.html' ? '/' : `/${f.slice(0, -'.html'.length)}`));
+  const dynamicPaths = ['/hosted', '/agent-suite', ...AGENT_SUITE_INDEX.cells.map(c => `/receipts/${c.receiptId}`)];
+  write('robots.txt', renderRobots());
+  write('sitemap.xml', renderSitemap([...pagePaths, ...dynamicPaths]));
+  write('llms.txt', renderLlms(data));
   write('404.html', renderNotFound(data));
   write('style.css', fs.readFileSync(styleFile, 'utf8'));
   write('public.css', PUBLIC_CSS);
