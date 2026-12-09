@@ -10,6 +10,13 @@ const rejected = (over = {}) => ({ kind: 'task', status: 'failed', stoppedBy: nu
   results: [{ stack: 'glazyr', success: false, tokensTotal: 457, actions: [] }], receipt: { stacks: [{ stack: 'glazyr', tokensTotal: 457, latencyMs: 23633, success: false, tokensPerCorrectTask: null }] }, ...over });
 
 describe('No verdict \u2014 key rejected', () => {
+  test('Browser Use\u2019s own client reports a 429/5xx as Model*Error: status_code: N \u2014 a provider error, no verdict, not a FAIL', () => {
+    const bu = rejected({ stack: 'browser-use', agent: { ...rejected().agent, error: "ModelRateLimitError: status_code: 429, model_name: gemini-3.5-flash, body: {'error': {'code': 429, 'message': 'You exceeded your current quota'}}" } });
+    expect(isProviderError(bu)).toBe(true);
+    expect(resultSummary(bu, 'b')).toMatchObject({ verdict: 'No verdict \u2014 provider error', providerError: true, failed: false });
+    expect(isProviderError(rejected({ agent: { ...rejected().agent, error: 'ModelProviderError: status_code: 503, model_name: m' } }))).toBe(true);
+    expect(isProviderError(rejected({ agent: { ...rejected().agent, error: 'ModelProviderError: status_code: 400, model_name: m' } }))).toBe(false);
+  });
   test('the recorded 400 "API key not valid" (and 401/403) is a rejected key; other errors are not', () => {
     expect(isKeyRejected(rejected())).toBe(true);
     for (const e of ['model API error 401: unauthenticated', 'model API error 403: permission denied']) expect(isKeyRejected(rejected({ agent: { ...rejected().agent, error: e } }))).toBe(true);

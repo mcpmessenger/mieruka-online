@@ -95,7 +95,7 @@ export async function callModel({ provider, model, apiKey, system, messages, too
  * (RETRY_CLASSES), up to 4 times per model call, 15 / 30 / 60 / 120 s apart,
  * never past the run's wall-clock or model-call caps.
  */
-export const PROVIDER_ERROR_RE = /^model API (?:error (?:429|500|502|503|504)\b|unreachable\b|timeout after a partial response\b)/;
+export const PROVIDER_ERROR_RE = /^(?:model API (?:error (?:429|500|502|503|504)\b|unreachable\b|timeout after a partial response\b)|Model(?:RateLimit|Provider)Error: status_code: (?:429|500|502|503|504)\b)/;   // the second form: Browser Use's own model client
 export const NO_VERDICT = 'no-verdict-provider-error';
 export const NO_VERDICT_LABEL = 'No verdict \u2014 provider error';
 export const RETRY_DELAYS_MS = [15_000, 30_000, 60_000, 120_000];

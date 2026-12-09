@@ -65,7 +65,7 @@ function browserUseNote(rec) {
  * Derived from the record itself: the classification a new run records, or, for any receipt, its recorded agent
  * error (the same rule as harness/hosted/providers.js PROVIDER_ERROR_RE). Records are never rewritten.
  */
-export const PROVIDER_ERROR_RE = /^model API (?:error (?:429|500|502|503|504)\b|unreachable\b|timeout after a partial response\b)/;
+export const PROVIDER_ERROR_RE = /^(?:model API (?:error (?:429|500|502|503|504)\b|unreachable\b|timeout after a partial response\b)|Model(?:RateLimit|Provider)Error: status_code: (?:429|500|502|503|504)\b)/;   // the second form: Browser Use's own model client
 export const NO_VERDICT_LABEL = 'No verdict \u2014 provider error';
 export function isProviderError(rec) {
   if (rec?.classification === 'no-verdict-provider-error') return true;
